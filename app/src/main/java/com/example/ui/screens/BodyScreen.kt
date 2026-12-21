@@ -1,0 +1,603 @@
+package com.example.ui.screens
+
+import android.app.DatePickerDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.AccentPresets
+import com.example.ui.theme.AppTheme
+import com.example.ui.theme.IbmPlexMono
+import com.example.ui.theme.accentPresetOf
+import com.example.viewmodel.TrainingUiState
+import java.util.Calendar
+import java.util.Locale
+
+private fun todayIsoDate(): String {
+    val c = Calendar.getInstance()
+    return String.format(
+        Locale.US,
+        "%04d-%02d-%02d",
+        c.get(Calendar.YEAR),
+        c.get(Calendar.MONTH) + 1,
+        c.get(Calendar.DAY_OF_MONTH)
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BodyScreen(
+    state: TrainingUiState,
+    onToggleTheme: () -> Unit,
+    onToggleSound: () -> Unit,
+    onSelectAccent: (String) -> Unit,
+    onSaveWeight: (String, String) -> Unit,
+    onDeleteWeight: (Long) -> Unit,
+    onSaveBenchmark: (String, String, String, String, String) -> Unit,
+    onDeleteBenchmark: (Long) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(0.dp)
+) {
+    val tokens = AppTheme.tokens
+    val context = LocalContext.current
+
+    var weightDate by remember { mutableStateOf(todayIsoDate()) }
+    var weightKg by remember { mutableStateOf("") }
+
+    var benchDate by remember { mutableStateOf(todayIsoDate()) }
+    var benchWaist by remember { mutableStateOf("") }
+    var benchPullUps by remember { mutableStateOf("") }
+    var benchPushUps by remember { mutableStateOf("") }
+    var benchPlank by remember { mutableStateOf("") }
+
+    fun openDatePicker(current: String, onPicked: (String) -> Unit) {
+        val parts = current.split("-")
+        val cal = Calendar.getInstance()
+        val y = parts.getOrNull(0)?.toIntOrNull() ?: cal.get(Calendar.YEAR)
+        val m = (parts.getOrNull(1)?.toIntOrNull()?.minus(1)) ?: cal.get(Calendar.MONTH)
+        val d = parts.getOrNull(2)?.toIntOrNull() ?: cal.get(Calendar.DAY_OF_MONTH)
+        DatePickerDialog(context, { _, year, month, dayOfMonth ->
+            onPicked(String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, dayOfMonth))
+        }, y, m, d).show()
+    }
+
+    LazyColumn(
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+    ) {
+        item(key = "body_header") {
+            Spacer(Modifier.height(2.dp))
+            Surface(
+                color = tokens.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, tokens.line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Body & Settings",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = tokens.fg
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Weigh-ins and Measurements",
+                        fontSize = 12.sp,
+                        color = tokens.muted
+                    )
+                }
+            }
+        }
+
+        item(key = "settings_card") {
+            Surface(
+                color = tokens.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, tokens.line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "App Settings",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.fg
+                    )
+                    Spacer(Modifier.height(6.dp))
+
+                    // Theme toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Appearance",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.fg
+                            )
+                            Text(
+                                text = "Choose a comfortable display theme",
+                                fontSize = 11.sp,
+                                color = tokens.muted
+                            )
+                        }
+                        Surface(
+                            color = tokens.surface2,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, tokens.line),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onToggleTheme() }
+                                .testTag("theme_toggle_button")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    text = if (state.isDark) "Dark" else "Light",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = tokens.fg
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = tokens.line, thickness = 1.dp)
+
+                    // Sound toggle
+                    val soundOn = !state.muted
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Rest timer sound",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.fg
+                            )
+                            Text(
+                                text = "Play an alert when rest time ends",
+                                fontSize = 11.sp,
+                                color = tokens.muted
+                            )
+                        }
+                        Surface(
+                            color = if (soundOn) tokens.accentSoft else tokens.surface2,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (soundOn) tokens.accent else tokens.line),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onToggleSound() }
+                                .testTag("sound_toggle_button")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    text = if (soundOn) "Sound On" else "Muted",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (soundOn) tokens.accent else tokens.fg
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = tokens.line, thickness = 1.dp)
+
+                    // Accent swatches
+                    Column(modifier = Modifier.padding(top = 10.dp)) {
+                        Text(
+                            text = "Accent color",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.fg
+                        )
+                        Text(
+                            text = accentPresetOf(state.accentKey).label,
+                            fontSize = 11.sp,
+                            color = tokens.muted
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AccentPresets.forEach { preset ->
+                                val swatchColor = if (state.isDark) preset.darkAccent else preset.lightAccent
+                                val isSelected = state.accentKey == preset.key
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onSelectAccent(preset.key) }
+                                        .semantics {
+                                            selected = isSelected
+                                            contentDescription = preset.label
+                                        }
+                                        .testTag("accent_swatch_${preset.key}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .border(
+                                                width = 2.dp,
+                                                color = if (isSelected) tokens.fg else tokens.line,
+                                                shape = CircleShape
+                                            )
+                                            .padding(3.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Your theme, color and sound preferences are saved automatically.",
+                        fontSize = 11.5.sp,
+                        color = tokens.muted
+                    )
+                }
+            }
+        }
+
+        item(key = "log_weight_card") {
+            Surface(
+                color = tokens.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, tokens.line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Log Bodyweight",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.fg
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DateSelectorField(
+                            label = "Date",
+                            date = weightDate,
+                            onClick = { openDatePicker(weightDate) { weightDate = it } },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LabeledNumberField(
+                            label = "Weight (kg)",
+                            value = weightKg,
+                            placeholder = "e.g. 74.5",
+                            onValueChange = { weightKg = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            onSaveWeight(weightDate, weightKg)
+                            if (weightKg.isNotBlank()) weightKg = ""
+                        },
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.accent,
+                            contentColor = tokens.accentFg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .testTag("save_bodyweight_button")
+                    ) {
+                        Text("Save Bodyweight", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    if (state.weights.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(color = tokens.line, thickness = 1.dp)
+                        state.weights.take(5).forEachIndexed { idx, entry ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "${entry.kg} kg",
+                                        fontFamily = IbmPlexMono,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = tokens.accent
+                                    )
+                                    Text(
+                                        text = entry.date,
+                                        fontFamily = IbmPlexMono,
+                                        fontSize = 11.5.sp,
+                                        color = tokens.muted
+                                    )
+                                }
+                                DeleteSmallButton(onClick = { onDeleteWeight(entry.id) })
+                            }
+                            if (idx < state.weights.take(5).lastIndex) {
+                                HorizontalDivider(color = tokens.line, thickness = 1.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "benchmarks_card") {
+            Surface(
+                color = tokens.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, tokens.line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Fitness Benchmarks",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.fg
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DateSelectorField(
+                            label = "Test Date",
+                            date = benchDate,
+                            onClick = { openDatePicker(benchDate) { benchDate = it } },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LabeledNumberField(
+                            label = "Waist (cm)",
+                            value = benchWaist,
+                            placeholder = "e.g. 82",
+                            onValueChange = { benchWaist = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LabeledNumberField(
+                            label = "Pull-ups",
+                            value = benchPullUps,
+                            placeholder = "Reps",
+                            keyboardType = KeyboardType.Number,
+                            onValueChange = { benchPullUps = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LabeledNumberField(
+                            label = "Push-ups",
+                            value = benchPushUps,
+                            placeholder = "Reps",
+                            keyboardType = KeyboardType.Number,
+                            onValueChange = { benchPushUps = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LabeledNumberField(
+                            label = "Plank (s)",
+                            value = benchPlank,
+                            placeholder = "Sec",
+                            keyboardType = KeyboardType.Number,
+                            onValueChange = { benchPlank = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            onSaveBenchmark(benchDate, benchWaist, benchPullUps, benchPushUps, benchPlank)
+                            if (benchWaist.isNotBlank() || benchPullUps.isNotBlank() || benchPushUps.isNotBlank() || benchPlank.isNotBlank()) {
+                                benchWaist = ""
+                                benchPullUps = ""
+                                benchPushUps = ""
+                                benchPlank = ""
+                            }
+                        },
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.accent,
+                            contentColor = tokens.accentFg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .testTag("log_benchmark_button")
+                    ) {
+                        Text("Log Benchmark Test", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    if (state.benchmarks.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(color = tokens.line, thickness = 1.dp)
+                        state.benchmarks.take(4).forEachIndexed { idx, b ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            append("Waist ")
+                                            withStyle(SpanStyle(color = tokens.accent, fontFamily = IbmPlexMono)) {
+                                                append(b.waist.ifBlank { "–" })
+                                            }
+                                            append("cm · Pull ")
+                                            withStyle(SpanStyle(color = tokens.accent, fontFamily = IbmPlexMono)) {
+                                                append(b.pullUps.ifBlank { "–" })
+                                            }
+                                            append(" · Push ")
+                                            withStyle(SpanStyle(color = tokens.accent, fontFamily = IbmPlexMono)) {
+                                                append(b.pushUps.ifBlank { "–" })
+                                            }
+                                            if (b.plank.isNotBlank()) {
+                                                append(" · Plank ")
+                                                withStyle(SpanStyle(color = tokens.accent, fontFamily = IbmPlexMono)) {
+                                                    append(b.plank)
+                                                }
+                                                append("s")
+                                            }
+                                        },
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.fg
+                                    )
+                                    Text(
+                                        text = b.date,
+                                        fontFamily = IbmPlexMono,
+                                        fontSize = 11.5.sp,
+                                        color = tokens.muted
+                                    )
+                                }
+                                DeleteSmallButton(onClick = { onDeleteBenchmark(b.id) })
+                            }
+                            if (idx < state.benchmarks.take(4).lastIndex) {
+                                HorizontalDivider(color = tokens.line, thickness = 1.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateSelectorField(
+    label: String,
+    date: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = AppTheme.tokens
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.muted
+        )
+        Surface(
+            color = tokens.bg,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, tokens.line),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clickable { onClick() }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            ) {
+                Text(
+                    text = date,
+                    fontFamily = IbmPlexMono,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = tokens.fg
+                )
+                Icon(
+                    imageVector = Icons.Rounded.CalendarToday,
+                    contentDescription = "Select date",
+                    tint = tokens.muted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeleteSmallButton(onClick: () -> Unit) {
+    val tokens = AppTheme.tokens
+    Surface(
+        color = tokens.surface2,
+        shape = RoundedCornerShape(9.dp),
+        border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(9.dp))
+            .clickable { onClick() }
+    ) {
+        Text(
+            text = "Delete",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.danger,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+        )
+    }
+}

@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">Training Schedule</string>
+    <string name="tab_workout">Workout</string>
+    <string name="tab_targets">Targets</string>
+    <string name="tab_progress">Progress</string>
+    <string name="tab_body">Body</string>
+    <string name="week_label">Week</string>
+    <string name="edit_plan">Edit Plan</string>
+    <string name="done">Done</string>
+    <string name="skip">Skip</string>
+    <string name="rest_complete">Rest complete</string>
+    <string name="rest_go">GO</string>
+    <string name="form_guide">Form</string>
+    <string name="nutrition_targets">Nutrition Targets</string>
+    <string name="nutrition_subtitle">Daily goals, not a meal plan</string>
+    <string name="progress_title">Progress &amp; Analytics</string>
+    <string name="progress_subtitle">Your strength and bodyweight trends</string>
+    <string name="body_title">Body &amp; Settings</string>
+    <string name="body_subtitle">Weigh-ins and Measurements</string>
+    <string name="active_recovery_title">Active Recovery Checklist</string>
+    <string name="start_walk_timer">Start 30 Min Walk Timer</string>
+    <string name="save_bodyweight">Save Bodyweight</string>
+    <string name="log_benchmark">Log Benchmark Test</string>
+    <string name="delete">Delete</string>
+    <string name="add_exercise">Add exercise</string>
+    <string name="add_cardio">Add cardio</string>
+    <string name="remove">Remove</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+</resources>

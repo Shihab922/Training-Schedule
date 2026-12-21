@@ -7,11 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -63,18 +62,8 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightNavigationBars = !state.isDark
             }
 
-            // Keep screen awake while rest timer is actively counting down
-            val keepAwake = state.timer != null && state.timer?.finished == false
-            DisposableEffect(keepAwake) {
-                if (keepAwake) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-                onDispose {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-            }
+            // Isolate wake-lock observation so timer ticks don't recompose the whole Activity
+            TimerKeepScreenOnEffect(viewModel = viewModel, activity = this)
 
             TrainingScheduleTheme(
                 darkTheme = state.isDark,
@@ -85,6 +74,25 @@ class MainActivity : ComponentActivity() {
                     state = state
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TimerKeepScreenOnEffect(
+    viewModel: TrainingViewModel,
+    activity: ComponentActivity
+) {
+    val timer by viewModel.timerState.collectAsStateWithLifecycle()
+    val keepAwake = timer != null && timer?.finished == false
+    DisposableEffect(keepAwake) {
+        if (keepAwake) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 }
@@ -103,6 +111,10 @@ private fun TrainingScheduleApp(
         }
     }
 
+    val loggedDays = remember(state.week, state.logs) {
+        (1..7).map { d -> state.dayHasDoneSets(state.week, d) }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -118,7 +130,7 @@ private fun TrainingScheduleApp(
             TopScheduleBar(
                 week = state.week,
                 selectedDay = state.day,
-                dayHasLogs = { d -> state.dayHasDoneSets(state.week, d) },
+                dayHasLogs = { d -> loggedDays.getOrElse(d - 1) { false } },
                 onSelectWeek = viewModel::selectWeek,
                 onSelectDay = viewModel::selectDay
             )
@@ -128,7 +140,7 @@ private fun TrainingScheduleApp(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val listPadding = PaddingValues(top = 10.dp, bottom = 72.dp)
+                val listPadding = remember { PaddingValues(top = 10.dp, bottom = 76.dp) }
 
                 when (state.tab) {
                     AppTab.TRAIN -> WorkoutScreen(
@@ -179,53 +191,93 @@ private fun TrainingScheduleApp(
                     )
                 }
 
-                // Floating quick plate bar when a weight input is focused on Workout tab
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = state.tab == AppTab.TRAIN && !state.editing && state.activeWeightField != null,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                // Isolated leaf slot: focusing weight fields only recomposes PlatePickerBar!
+                PlatePickerOverlay(
+                    viewModel = viewModel,
+                    visibleOnScreen = state.tab == AppTab.TRAIN && !state.editing,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 10.dp)
-                ) {
-                    PlatePickerBar(
-                        onPlateClick = { inc -> viewModel.applyPlateIncrement(inc) }
-                    )
-                }
+                )
             }
 
-            BottomBarAndTimer(
-                currentTab = state.tab,
-                timer = state.timer,
-                onSelectTab = viewModel::selectTab,
-                onDismissTimer = viewModel::stopTimer
+            // Isolated leaf slot: 1Hz timer ticks only recompose BottomBarAndTimer!
+            BottomBarSlot(
+                viewModel = viewModel,
+                currentTab = state.tab
             )
         }
 
-        // Floating pill toast
-        androidx.compose.animation.AnimatedVisibility(
-            visible = state.toastMessage != null,
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
+        // Isolated leaf slot: toast updates only recompose ToastOverlay!
+        ToastOverlay(
+            viewModel = viewModel,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
                 .padding(top = 64.dp)
-        ) {
-            state.toastMessage?.let { msg ->
-                Surface(
-                    color = tokens.fg,
-                    shape = CircleShape,
-                    shadowElevation = 6.dp
-                ) {
-                    Text(
-                        text = msg,
-                        color = tokens.bg,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                }
+        )
+    }
+}
+
+@Composable
+private fun PlatePickerOverlay(
+    viewModel: TrainingViewModel,
+    visibleOnScreen: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val activeField by viewModel.activeWeightField.collectAsStateWithLifecycle()
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visibleOnScreen && activeField != null,
+        enter = fadeIn(tween(110)),
+        exit = fadeOut(tween(90)),
+        modifier = modifier
+    ) {
+        PlatePickerBar(
+            onPlateClick = { inc -> viewModel.applyPlateIncrement(inc) }
+        )
+    }
+}
+
+@Composable
+private fun BottomBarSlot(
+    viewModel: TrainingViewModel,
+    currentTab: AppTab
+) {
+    val timer by viewModel.timerState.collectAsStateWithLifecycle()
+    BottomBarAndTimer(
+        currentTab = currentTab,
+        timer = timer,
+        onSelectTab = viewModel::selectTab,
+        onDismissTimer = viewModel::stopTimer
+    )
+}
+
+@Composable
+private fun ToastOverlay(
+    viewModel: TrainingViewModel,
+    modifier: Modifier = Modifier
+) {
+    val tokens = AppTheme.tokens
+    val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+    androidx.compose.animation.AnimatedVisibility(
+        visible = toastMessage != null,
+        enter = fadeIn(tween(140)),
+        exit = fadeOut(tween(140)),
+        modifier = modifier
+    ) {
+        toastMessage?.let { msg ->
+            Surface(
+                color = tokens.fg,
+                shape = CircleShape,
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    text = msg,
+                    color = tokens.bg,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
             }
         }
     }

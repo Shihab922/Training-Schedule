@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.compose.runtime.Immutable
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import kotlin.math.max
@@ -16,6 +17,7 @@ enum class ExerciseType(val code: String) {
     }
 }
 
+@Immutable
 data class ExerciseDef(
     val type: ExerciseType,
     val name: String,
@@ -26,6 +28,7 @@ data class ExerciseDef(
     val note: String = ""
 )
 
+@Immutable
 data class DayPlan(
     val dayNumber: Int,
     val short: String,
@@ -35,11 +38,13 @@ data class DayPlan(
     val exercises: List<ExerciseDef>
 )
 
+@Immutable
 data class MuscleCue(
     val muscle: String,
     val cue: String
 )
 
+@Immutable
 data class NutritionProfile(
     val age: String = "26",
     val sex: String = "m",
@@ -53,6 +58,7 @@ data class NutritionProfile(
     val adj: String = "0"
 )
 
+@Immutable
 data class NutritionTargets(
     val kcal: Int,
     val restKcal: Int,

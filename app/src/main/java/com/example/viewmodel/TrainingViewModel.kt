@@ -14,11 +14,13 @@ import com.example.data.TrainingDatabase
 import com.example.data.TrainingProgramData
 import com.example.data.TrainingRepository
 import com.example.util.SoundAndHaptics
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -46,28 +48,47 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     )
     val uiState: StateFlow<TrainingUiState> = _uiState.asStateFlow()
 
+    // Separate hot flows so timer ticks, toast updates, and focus changes NEVER recompose WorkoutScreen!
+    private val _timerState = MutableStateFlow<TimerState?>(null)
+    val timerState: StateFlow<TimerState?> = _timerState.asStateFlow()
+
+    private val _activeWeightField = MutableStateFlow<ActiveWeightField?>(null)
+    val activeWeightField: StateFlow<ActiveWeightField?> = _activeWeightField.asStateFlow()
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
     private var timerJob: Job? = null
     private var toastJob: Job? = null
 
     init {
-        observeDatabase()
+        loadInitialSetLogs()
+        observeOtherTables()
         restoreTimer()
     }
 
-    private fun observeDatabase() {
-        viewModelScope.launch {
-            repository.setLogsFlow.collect { list ->
-                val nested = mutableMapOf<Int, MutableMap<Int, MutableMap<String, MutableMap<Int, SetRowState>>>>()
-                for (item in list) {
-                    nested
-                        .getOrPut(item.week) { mutableMapOf() }
-                        .getOrPut(item.day) { mutableMapOf() }
-                        .getOrPut(item.exerciseName) { mutableMapOf() }[item.setIndex] =
-                        SetRowState(weight = item.weight, reps = item.reps, done = item.done)
-                }
-                _uiState.update { it.copy(logs = nested) }
+    /**
+     * Loads set_logs ONCE on startup; subsequent writes update in-memory state immediately
+     * (0ms UI latency) and persist asynchronously to Room without triggering full-table reloads.
+     */
+    private fun loadInitialSetLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val list = repository.setLogsFlow.first()
+            val nested = HashMap<Int, HashMap<Int, HashMap<String, HashMap<Int, SetRowState>>>>()
+            for (item in list) {
+                nested
+                    .getOrPut(item.week) { HashMap() }
+                    .getOrPut(item.day) { HashMap() }
+                    .getOrPut(item.exerciseName) { HashMap() }[item.setIndex] =
+                    SetRowState(weight = item.weight, reps = item.reps, done = item.done)
+            }
+            _uiState.update { state ->
+                if (state.logs.isEmpty()) state.copy(logs = nested) else state
             }
         }
+    }
+
+    private fun observeOtherTables() {
         viewModelScope.launch {
             repository.customExercisesFlow.collect { list ->
                 val grouped = list.groupBy { it.day }.mapValues { (_, items) ->
@@ -102,18 +123,14 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val saved = repository.loadTimer() ?: return
         val left = remainingSecondsFromEnd(saved.endMillis)
         if (left > 0) {
-            _uiState.update {
-                it.copy(
-                    timer = TimerState(
-                        endMillis = saved.endMillis,
-                        totalSeconds = saved.totalSeconds,
-                        label = saved.label,
-                        remainingSeconds = left,
-                        finished = false,
-                        lastBeepSecond = -1
-                    )
-                )
-            }
+            _timerState.value = TimerState(
+                endMillis = saved.endMillis,
+                totalSeconds = saved.totalSeconds,
+                label = saved.label,
+                remainingSeconds = left,
+                finished = false,
+                lastBeepSecond = -1
+            )
             startTimerLoop()
         } else {
             repository.saveTimer(null)
@@ -123,22 +140,26 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     fun selectWeek(week: Int) {
         val clamped = week.coerceIn(1, 16)
         repository.saveWeek(clamped)
-        _uiState.update { it.copy(week = clamped, activeWeightField = null) }
+        _activeWeightField.value = null
+        _uiState.update { it.copy(week = clamped) }
     }
 
     fun selectDay(day: Int) {
         val clamped = day.coerceIn(1, 7)
         repository.saveDay(clamped)
-        _uiState.update { it.copy(day = clamped, editing = false, activeWeightField = null) }
+        _activeWeightField.value = null
+        _uiState.update { it.copy(day = clamped, editing = false) }
     }
 
     fun selectTab(tab: AppTab) {
         repository.saveTab(tab)
-        _uiState.update { it.copy(tab = tab, editing = false, activeWeightField = null) }
+        _activeWeightField.value = null
+        _uiState.update { it.copy(tab = tab, editing = false) }
     }
 
     fun toggleEditing() {
-        _uiState.update { it.copy(editing = !it.editing, activeWeightField = null) }
+        _activeWeightField.value = null
+        _uiState.update { it.copy(editing = !it.editing) }
     }
 
     fun toggleFold(key: String) {
@@ -153,11 +174,33 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setActiveWeightField(field: ActiveWeightField?) {
-        _uiState.update { it.copy(activeWeightField = field) }
+        if (_activeWeightField.value != field) {
+            _activeWeightField.value = field
+        }
+    }
+
+    private fun applyInMemorySetUpdate(
+        week: Int,
+        day: Int,
+        exerciseName: String,
+        setIndex: Int,
+        newRow: SetRowState
+    ) {
+        _uiState.update { state ->
+            val dayMap = state.logs[week]?.toMutableMap() ?: mutableMapOf()
+            val exMap = dayMap[day]?.toMutableMap() ?: mutableMapOf()
+            val setMap = exMap[exerciseName]?.toMutableMap() ?: mutableMapOf()
+            setMap[setIndex] = newRow
+            exMap[exerciseName] = setMap
+            dayMap[day] = exMap
+            val newLogs = state.logs.toMutableMap()
+            newLogs[week] = dayMap
+            state.copy(logs = newLogs)
+        }
     }
 
     fun applyPlateIncrement(addKg: Double) {
-        val field = _uiState.value.activeWeightField ?: return
+        val field = _activeWeightField.value ?: return
         val state = _uiState.value
         val current = state.setRow(state.week, state.day, field.exerciseName, field.setIndex)
         val newWeight = if (addKg == 0.0) {
@@ -173,48 +216,57 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val cleaned = rawValue.replace(',', '.')
         val current = state.setRow(state.week, state.day, exerciseName, setIndex)
-        val updated = SetLogEntity(
+        if (current.weight == cleaned) return
+        val newRow = current.copy(weight = cleaned)
+        applyInMemorySetUpdate(state.week, state.day, exerciseName, setIndex, newRow)
+        val entity = SetLogEntity(
             week = state.week,
             day = state.day,
             exerciseName = exerciseName,
             setIndex = setIndex,
-            weight = cleaned,
-            reps = current.reps,
-            done = current.done
+            weight = newRow.weight,
+            reps = newRow.reps,
+            done = newRow.done
         )
-        viewModelScope.launch { repository.upsertSetLog(updated) }
+        viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
     }
 
     fun updateSetReps(exerciseName: String, setIndex: Int, rawValue: String) {
         val state = _uiState.value
         val cleaned = rawValue.replace(',', '.')
         val current = state.setRow(state.week, state.day, exerciseName, setIndex)
-        val updated = SetLogEntity(
+        if (current.reps == cleaned) return
+        val newRow = current.copy(reps = cleaned)
+        applyInMemorySetUpdate(state.week, state.day, exerciseName, setIndex, newRow)
+        val entity = SetLogEntity(
             week = state.week,
             day = state.day,
             exerciseName = exerciseName,
             setIndex = setIndex,
-            weight = current.weight,
-            reps = cleaned,
-            done = current.done
+            weight = newRow.weight,
+            reps = newRow.reps,
+            done = newRow.done
         )
-        viewModelScope.launch { repository.upsertSetLog(updated) }
+        viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
     }
 
     fun toggleSetDone(exerciseName: String, setIndex: Int, restSeconds: Int) {
         val state = _uiState.value
         val current = state.setRow(state.week, state.day, exerciseName, setIndex)
         val newDone = !current.done
-        val updated = SetLogEntity(
+        val newRow = current.copy(done = newDone)
+        // Instant optimistic update on the current frame
+        applyInMemorySetUpdate(state.week, state.day, exerciseName, setIndex, newRow)
+        val entity = SetLogEntity(
             week = state.week,
             day = state.day,
             exerciseName = exerciseName,
             setIndex = setIndex,
-            weight = current.weight,
-            reps = current.reps,
-            done = newDone
+            weight = newRow.weight,
+            reps = newRow.reps,
+            done = newRow.done
         )
-        viewModelScope.launch { repository.upsertSetLog(updated) }
+        viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
         if (newDone) {
             startTimer(restSeconds, "Rest: $exerciseName")
         }
@@ -224,47 +276,83 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val prev = state.previousData(exercise.name) ?: return
         val fallbackRow = prev.rows.entries.maxByOrNull { it.key }?.value
-        val updates = (0 until exercise.sets).mapNotNull { idx ->
-            val src = prev.rows[idx] ?: fallbackRow ?: return@mapNotNull null
-            val current = state.setRow(state.week, state.day, exercise.name, idx)
-            SetLogEntity(
-                week = state.week,
-                day = state.day,
-                exerciseName = exercise.name,
-                setIndex = idx,
-                weight = if (src.weight.isNotBlank()) src.weight else current.weight,
-                reps = if (src.reps.isNotBlank()) src.reps else current.reps,
-                done = current.done
-            )
+        val entities = mutableListOf<SetLogEntity>()
+
+        _uiState.update { s ->
+            val dayMap = s.logs[s.week]?.toMutableMap() ?: mutableMapOf()
+            val exMap = dayMap[s.day]?.toMutableMap() ?: mutableMapOf()
+            val setMap = exMap[exercise.name]?.toMutableMap() ?: mutableMapOf()
+
+            for (idx in 0 until exercise.sets) {
+                val src = prev.rows[idx] ?: fallbackRow ?: continue
+                val current = setMap[idx] ?: SetRowState()
+                val updated = current.copy(
+                    weight = if (src.weight.isNotBlank()) src.weight else current.weight,
+                    reps = if (src.reps.isNotBlank()) src.reps else current.reps
+                )
+                setMap[idx] = updated
+                entities.add(
+                    SetLogEntity(
+                        week = s.week,
+                        day = s.day,
+                        exerciseName = exercise.name,
+                        setIndex = idx,
+                        weight = updated.weight,
+                        reps = updated.reps,
+                        done = updated.done
+                    )
+                )
+            }
+            exMap[exercise.name] = setMap
+            dayMap[s.day] = exMap
+            val newLogs = s.logs.toMutableMap()
+            newLogs[s.week] = dayMap
+            s.copy(logs = newLogs)
         }
-        viewModelScope.launch {
-            repository.upsertSetLogs(updates)
-            showToast("Copied Wk ${prev.week}")
-        }
+
+        viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLogs(entities) }
+        showToast("Copied Wk ${prev.week}")
     }
 
     fun fillDownFirstSetWeight(exercise: ExerciseDef) {
         val state = _uiState.value
         val w1 = state.setRow(state.week, state.day, exercise.name, 0).weight
         if (w1.isBlank()) return
-        val updates = (1 until exercise.sets).mapNotNull { idx ->
-            val current = state.setRow(state.week, state.day, exercise.name, idx)
-            if (current.weight.isNotBlank()) return@mapNotNull null
-            SetLogEntity(
-                week = state.week,
-                day = state.day,
-                exerciseName = exercise.name,
-                setIndex = idx,
-                weight = w1,
-                reps = current.reps,
-                done = current.done
-            )
-        }
-        if (updates.isNotEmpty()) {
-            viewModelScope.launch {
-                repository.upsertSetLogs(updates)
-                showToast("Filled ${w1}kg")
+        val entities = mutableListOf<SetLogEntity>()
+
+        _uiState.update { s ->
+            val dayMap = s.logs[s.week]?.toMutableMap() ?: mutableMapOf()
+            val exMap = dayMap[s.day]?.toMutableMap() ?: mutableMapOf()
+            val setMap = exMap[exercise.name]?.toMutableMap() ?: mutableMapOf()
+
+            for (idx in 1 until exercise.sets) {
+                val current = setMap[idx] ?: SetRowState()
+                if (current.weight.isNotBlank()) continue
+                val updated = current.copy(weight = w1)
+                setMap[idx] = updated
+                entities.add(
+                    SetLogEntity(
+                        week = s.week,
+                        day = s.day,
+                        exerciseName = exercise.name,
+                        setIndex = idx,
+                        weight = updated.weight,
+                        reps = updated.reps,
+                        done = updated.done
+                    )
+                )
             }
+            if (entities.isEmpty()) return@update s
+            exMap[exercise.name] = setMap
+            dayMap[s.day] = exMap
+            val newLogs = s.logs.toMutableMap()
+            newLogs[s.week] = dayMap
+            s.copy(logs = newLogs)
+        }
+
+        if (entities.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLogs(entities) }
+            showToast("Filled ${w1}kg")
         }
     }
 
@@ -273,7 +361,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val currentList = state.rawProgramForEdit(state.day).toMutableList()
         block(currentList)
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.saveCustomDay(state.day, currentList)
         }
     }
@@ -339,29 +427,25 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
     fun resetCustomDay() {
         val day = _uiState.value.day
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.resetCustomDay(day)
-            showToast("Reset Day $day plan")
         }
+        showToast("Reset Day $day plan")
     }
 
-    // Rest timer
+    // Rest timer (emits ONLY on _timerState and ONLY when second changes!)
     fun startTimer(seconds: Int, label: String) {
         val safeSeconds = seconds.coerceAtLeast(1)
         val endMillis = System.currentTimeMillis() + safeSeconds * 1000L
         repository.saveTimer(SavedTimer(endMillis, safeSeconds, label))
-        _uiState.update {
-            it.copy(
-                timer = TimerState(
-                    endMillis = endMillis,
-                    totalSeconds = safeSeconds,
-                    label = label,
-                    remainingSeconds = safeSeconds,
-                    finished = false,
-                    lastBeepSecond = -1
-                )
-            )
-        }
+        _timerState.value = TimerState(
+            endMillis = endMillis,
+            totalSeconds = safeSeconds,
+            label = label,
+            remainingSeconds = safeSeconds,
+            finished = false,
+            lastBeepSecond = -1
+        )
         startTimerLoop()
     }
 
@@ -369,44 +453,36 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         timerJob?.cancel()
         timerJob = null
         repository.saveTimer(null)
-        _uiState.update { it.copy(timer = null) }
+        _timerState.value = null
     }
 
     private fun startTimerLoop() {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             while (isActive) {
-                val current = _uiState.value.timer ?: break
+                val current = _timerState.value ?: break
                 if (current.finished) break
                 val left = remainingSecondsFromEnd(current.endMillis)
                 if (left <= 0) {
                     repository.saveTimer(null)
                     soundAndHaptics.playAlarm(_uiState.value.muted)
-                    _uiState.update {
-                        it.copy(
-                            timer = current.copy(
-                                remainingSeconds = 0,
-                                finished = true
-                            )
-                        )
-                    }
+                    _timerState.value = current.copy(
+                        remainingSeconds = 0,
+                        finished = true
+                    )
                     break
-                } else {
+                } else if (left != current.remainingSeconds) {
                     var beepSec = current.lastBeepSecond
                     if (left in 1..3 && left != beepSec) {
                         beepSec = left
                         soundAndHaptics.playBeep(count = 1, muted = _uiState.value.muted)
                     }
-                    _uiState.update {
-                        it.copy(
-                            timer = current.copy(
-                                remainingSeconds = left,
-                                lastBeepSecond = beepSec
-                            )
-                        )
-                    }
+                    _timerState.value = current.copy(
+                        remainingSeconds = left,
+                        lastBeepSecond = beepSec
+                    )
                 }
-                delay(200)
+                delay(250)
             }
         }
     }
@@ -449,14 +525,14 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             showToast("Enter weight")
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.addWeightEntry(date, kg.replace(',', '.').trim())
-            showToast("Weight saved")
         }
+        showToast("Weight saved")
     }
 
     fun deleteWeightEntry(id: Long) {
-        viewModelScope.launch { repository.deleteWeightEntry(id) }
+        viewModelScope.launch(Dispatchers.IO) { repository.deleteWeightEntry(id) }
     }
 
     fun addBenchmark(
@@ -470,7 +546,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             showToast("Enter a metric")
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.addBenchmark(
                 date = date,
                 waist = waist.trim(),
@@ -478,20 +554,20 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                 pushUps = pushUps.trim(),
                 plank = plank.trim()
             )
-            showToast("Saved")
         }
+        showToast("Saved")
     }
 
     fun deleteBenchmark(id: Long) {
-        viewModelScope.launch { repository.deleteBenchmark(id) }
+        viewModelScope.launch(Dispatchers.IO) { repository.deleteBenchmark(id) }
     }
 
     fun showToast(message: String) {
         toastJob?.cancel()
-        _uiState.update { it.copy(toastMessage = message) }
+        _toastMessage.value = message
         toastJob = viewModelScope.launch {
             delay(2400)
-            _uiState.update { it.copy(toastMessage = null) }
+            _toastMessage.value = null
         }
     }
 

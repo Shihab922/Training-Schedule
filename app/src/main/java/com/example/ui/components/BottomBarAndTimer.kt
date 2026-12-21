@@ -82,8 +82,8 @@ fun BottomBarAndTimer(
 
         AnimatedVisibility(
             visible = timer != null,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
+            enter = expandVertically(androidx.compose.animation.core.tween(160)) + fadeIn(androidx.compose.animation.core.tween(160)),
+            exit = shrinkVertically(androidx.compose.animation.core.tween(140)) + fadeOut(androidx.compose.animation.core.tween(120))
         ) {
             timer?.let { t ->
                 val isFin = t.finished

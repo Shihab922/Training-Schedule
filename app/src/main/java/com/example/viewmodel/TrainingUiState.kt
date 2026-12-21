@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import androidx.compose.runtime.Immutable
 import com.example.data.AppTab
 import com.example.data.BenchmarkEntity
 import com.example.data.ExerciseDef
@@ -10,17 +11,20 @@ import com.example.data.WeightEntryEntity
 import kotlin.math.max
 import kotlin.math.round
 
+@Immutable
 data class SetRowState(
     val weight: String = "",
     val reps: String = "",
     val done: Boolean = false
 )
 
+@Immutable
 data class ActiveWeightField(
     val exerciseName: String,
     val setIndex: Int
 )
 
+@Immutable
 data class TimerState(
     val endMillis: Long,
     val totalSeconds: Int,
@@ -30,12 +34,14 @@ data class TimerState(
     val lastBeepSecond: Int = -1
 )
 
+@Immutable
 data class PreviousLiftData(
     val week: Int,
     val bestKg: String,
     val rows: Map<Int, SetRowState>
 )
 
+@Immutable
 data class BestLiftRecord(
     val name: String,
     val estimated1Rm: Double,
@@ -44,12 +50,43 @@ data class BestLiftRecord(
     val week: Int
 )
 
+@Immutable
 data class ChartPoint(
     val value: Double,
     val label: String,
     val sub: String
 )
 
+/**
+ * Lightweight precomputed model for a single ExerciseCard so Compose can skip
+ * all unchanged exercise cards when the user logs a set in a different card.
+ */
+@Immutable
+data class ExerciseCardModel(
+    val key: String,
+    val foldKey: String,
+    val orderNumber: Int,
+    val exercise: ExerciseDef,
+    val rows: List<SetRowState>,
+    val doneCount: Int,
+    val isAllDone: Boolean,
+    val isFolded: Boolean,
+    val nextSetIndex: Int?,
+    val prevWeek: Int?,
+    val prevBestKg: String?,
+    val firstSetWeight: String?
+)
+
+@Immutable
+data class WorkoutSummaryModel(
+    val totalSets: Int,
+    val doneSets: Int,
+    val liftCount: Int,
+    val totalVolume: Int,
+    val progressFraction: Float
+)
+
+@Immutable
 data class TrainingUiState(
     val week: Int = 1,
     val day: Int = 3,
@@ -60,10 +97,7 @@ data class TrainingUiState(
     val chartEx: String = "",
     val editing: Boolean = false,
     val collapsedKeys: Set<String> = emptySet(),
-    val activeWeightField: ActiveWeightField? = null,
     val profile: NutritionProfile = NutritionProfile(),
-    val timer: TimerState? = null,
-    val toastMessage: String? = null,
     // week -> day -> exerciseName -> setIndex -> SetRowState
     val logs: Map<Int, Map<Int, Map<String, Map<Int, SetRowState>>>> = emptyMap(),
     // day -> custom exercise list
@@ -111,6 +145,84 @@ data class TrainingUiState(
             }
         }
         return null
+    }
+
+    fun buildWorkoutModels(): Pair<WorkoutSummaryModel, List<ExerciseCardModel>> {
+        val program = effectiveProgram(day, week)
+        var totalSets = 0
+        var doneSets = 0
+        var totalVolume = 0
+        var liftCount = 0
+        var nextSetPair: Pair<Int, Int>? = null
+
+        program.forEachIndexed { exIdx, ex ->
+            if (ex.type == ExerciseType.LIFT) {
+                liftCount++
+                totalSets += ex.sets
+                for (sIdx in 0 until ex.sets) {
+                    val row = setRow(week, day, ex.name, sIdx)
+                    if (row.done) {
+                        doneSets++
+                        val w = TrainingProgramData.parseNum(row.weight) ?: 0.0
+                        val r = TrainingProgramData.parseNum(row.reps) ?: 0.0
+                        if (w > 0.0 && r > 0.0) {
+                            totalVolume += (w * r).toInt()
+                        }
+                    } else if (nextSetPair == null) {
+                        nextSetPair = exIdx to sIdx
+                    }
+                }
+            }
+        }
+
+        val cards = program.mapIndexed { idx, ex ->
+            val foldKey = "${day}_$idx"
+            if (ex.type == ExerciseType.CARDIO) {
+                ExerciseCardModel(
+                    key = "cardio_${week}_${day}_${idx}_${ex.name}",
+                    foldKey = foldKey,
+                    orderNumber = idx + 1,
+                    exercise = ex,
+                    rows = emptyList(),
+                    doneCount = 0,
+                    isAllDone = false,
+                    isFolded = false,
+                    nextSetIndex = null,
+                    prevWeek = null,
+                    prevBestKg = null,
+                    firstSetWeight = null
+                )
+            } else {
+                val rows = List(ex.sets) { s -> setRow(week, day, ex.name, s) }
+                val exDoneCount = rows.count { it.done }
+                val allDone = ex.sets > 0 && exDoneCount == ex.sets
+                val prev = previousData(ex.name)
+                val firstW = rows.firstOrNull()?.weight?.takeIf { it.isNotBlank() && ex.sets > 1 }
+                ExerciseCardModel(
+                    key = "lift_${week}_${day}_${idx}_${ex.name}",
+                    foldKey = foldKey,
+                    orderNumber = idx + 1,
+                    exercise = ex,
+                    rows = rows,
+                    doneCount = exDoneCount,
+                    isAllDone = allDone,
+                    isFolded = allDone && (foldKey in collapsedKeys),
+                    nextSetIndex = if (nextSetPair?.first == idx) nextSetPair?.second else null,
+                    prevWeek = prev?.week,
+                    prevBestKg = prev?.bestKg,
+                    firstSetWeight = firstW
+                )
+            }
+        }
+
+        val summary = WorkoutSummaryModel(
+            totalSets = totalSets,
+            doneSets = doneSets,
+            liftCount = liftCount,
+            totalVolume = totalVolume,
+            progressFraction = if (totalSets > 0) doneSets.toFloat() / totalSets.toFloat() else 0f
+        )
+        return summary to cards
     }
 
     fun bestLifts(): Map<String, BestLiftRecord> {

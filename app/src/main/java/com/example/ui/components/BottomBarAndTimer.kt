@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -67,6 +68,7 @@ fun BottomBarAndTimer(
     currentTab: AppTab,
     timer: TimerState?,
     onSelectTab: (AppTab) -> Unit,
+    onAdjustTimer: (Int) -> Unit,
     onDismissTimer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -114,7 +116,7 @@ fun BottomBarAndTimer(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
                         ) {
                             Text(
@@ -134,6 +136,44 @@ fun BottomBarAndTimer(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            if (!isFin) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .defaultMinSize(minWidth = 44.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(tokens.surface3)
+                                        .clickable { onAdjustTimer(-15) }
+                                        .padding(vertical = 7.dp)
+                                        .testTag("timer_minus_button")
+                                ) {
+                                    Text(
+                                        text = "\u221215",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.fg
+                                    )
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .defaultMinSize(minWidth = 44.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(tokens.surface3)
+                                        .clickable { onAdjustTimer(15) }
+                                        .padding(vertical = 7.dp)
+                                        .testTag("timer_plus_button")
+                                ) {
+                                    Text(
+                                        text = "+15",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.fg
+                                    )
+                                }
+                            }
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier

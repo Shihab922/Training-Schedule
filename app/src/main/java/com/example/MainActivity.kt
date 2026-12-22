@@ -238,21 +238,27 @@ private fun TrainingScheduleApp(
                         )
                     }
 
-                    AppTab.BODY -> BodyScreen(
-                        isDark = state.isDark,
-                        accentKey = state.accentKey,
-                        muted = state.muted,
-                        weights = state.weights,
-                        benchmarks = state.benchmarks,
-                        onToggleTheme = viewModel::toggleTheme,
-                        onToggleSound = viewModel::toggleSoundMuted,
-                        onSelectAccent = viewModel::selectAccent,
-                        onSaveWeight = viewModel::addWeightEntry,
-                        onDeleteWeight = viewModel::deleteWeightEntry,
-                        onSaveBenchmark = viewModel::addBenchmark,
-                        onDeleteBenchmark = viewModel::deleteBenchmark,
-                        contentPadding = listPadding
-                    )
+                    AppTab.BODY -> {
+                        val lastExportMillis by viewModel.lastExportMillis.collectAsStateWithLifecycle()
+                        BodyScreen(
+                            isDark = state.isDark,
+                            accentKey = state.accentKey,
+                            muted = state.muted,
+                            weights = state.weights,
+                            benchmarks = state.benchmarks,
+                            onToggleTheme = viewModel::toggleTheme,
+                            onToggleSound = viewModel::toggleSoundMuted,
+                            onSelectAccent = viewModel::selectAccent,
+                            onSaveWeight = viewModel::addWeightEntry,
+                            onDeleteWeight = viewModel::deleteWeightEntry,
+                            onSaveBenchmark = viewModel::addBenchmark,
+                            onDeleteBenchmark = viewModel::deleteBenchmark,
+                            lastExportMillis = lastExportMillis,
+                            onExportBackup = viewModel::exportBackup,
+                            onImportBackup = viewModel::importBackup,
+                            contentPadding = listPadding
+                        )
+                    }
                 }
 
                 // Isolated leaf slot: focusing weight fields only recomposes PlatePickerBar!
@@ -312,6 +318,7 @@ private fun BottomBarSlot(
         currentTab = currentTab,
         timer = timer,
         onSelectTab = viewModel::selectTab,
+        onAdjustTimer = viewModel::adjustTimer,
         onDismissTimer = viewModel::stopTimer
     )
 }

@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppTab
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.round
 
 class TrainingViewModel(application: Application) : AndroidViewModel(application) {
@@ -58,6 +60,9 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    private val _lastExportMillis = MutableStateFlow(repository.loadLastExportMillis())
+    val lastExportMillis: StateFlow<Long> = _lastExportMillis.asStateFlow()
 
     private var timerJob: Job? = null
     private var toastJob: Job? = null
@@ -535,6 +540,34 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         _timerState.value = null
     }
 
+    fun adjustTimer(deltaSeconds: Int) {
+        val current = _timerState.value ?: return
+        if (current.finished) return
+        val newEnd = current.endMillis + deltaSeconds * 1000L
+        val now = System.currentTimeMillis()
+        if (newEnd - now <= 0L) {
+            timerJob?.cancel()
+            timerJob = null
+            repository.saveTimer(null)
+            soundAndHaptics.playAlarm(_uiState.value.muted)
+            _timerState.value = current.copy(
+                remainingSeconds = 0,
+                finished = true
+            )
+            return
+        }
+        val newRemaining = remainingSecondsFromEnd(newEnd)
+        val newTotal = maxOf(current.totalSeconds, newRemaining)
+        repository.saveTimer(SavedTimer(newEnd, newTotal, current.label))
+        _timerState.value = current.copy(
+            endMillis = newEnd,
+            totalSeconds = newTotal,
+            remainingSeconds = newRemaining,
+            lastBeepSecond = -1
+        )
+        startTimerLoop()
+    }
+
     private fun startTimerLoop() {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
@@ -643,6 +676,95 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteBenchmark(id: Long) {
         viewModelScope.launch(Dispatchers.IO) { repository.deleteBenchmark(id) }
+    }
+
+    private suspend fun flushPendingSetWritesAwait() {
+        val entities = synchronized(pendingSetEntities) {
+            pendingSetJobs.values.forEach { it.cancel() }
+            pendingSetJobs.clear()
+            val copy = pendingSetEntities.values.toList()
+            pendingSetEntities.clear()
+            copy
+        }
+        if (entities.isNotEmpty()) {
+            repository.upsertSetLogs(entities)
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                flushPendingSetWritesAwait()
+                val json = repository.exportToJson()
+                val resolver = getApplication<Application>().contentResolver
+                val outputStream = resolver.openOutputStream(uri, "wt")
+                    ?: throw IllegalStateException("Unable to open output stream")
+                outputStream.use { stream ->
+                    stream.write(json.toByteArray(Charsets.UTF_8))
+                    stream.flush()
+                }
+                val now = System.currentTimeMillis()
+                repository.saveLastExportMillis(now)
+                _lastExportMillis.value = now
+                withContext(Dispatchers.Main) { showToast("Backup saved") }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) { showToast("Export failed") }
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                val text = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                    it.readText()
+                }
+                if (text == null) {
+                    withContext(Dispatchers.Main) { showToast("Invalid backup file") }
+                    return@launch
+                }
+                flushPendingSetWritesAwait()
+                val restored = repository.importFromJson(text)
+                if (!restored) {
+                    withContext(Dispatchers.Main) { showToast("Invalid backup file") }
+                    return@launch
+                }
+                synchronized(pendingSetEntities) {
+                    pendingSetJobs.values.forEach { it.cancel() }
+                    pendingSetJobs.clear()
+                    pendingSetEntities.clear()
+                }
+                val freshLogs = repository.getAllSetLogs()
+                val nested = HashMap<Int, HashMap<Int, HashMap<String, HashMap<Int, SetRowState>>>>()
+                for (item in freshLogs) {
+                    nested
+                        .getOrPut(item.week) { HashMap() }
+                        .getOrPut(item.day) { HashMap() }
+                        .getOrPut(item.exerciseName) { HashMap() }[item.setIndex] =
+                        SetRowState(weight = item.weight, reps = item.reps, done = item.done)
+                }
+                val snap = repository.loadPrefs()
+                _activeWeightField.value = null
+                _uiState.update { state ->
+                    state.copy(
+                        week = snap.week,
+                        day = snap.day,
+                        tab = snap.tab,
+                        isDark = snap.isDark,
+                        accentKey = snap.accentKey,
+                        muted = snap.muted,
+                        chartEx = snap.chartEx,
+                        profile = snap.profile,
+                        editing = false,
+                        logs = nested
+                    )
+                }
+                withContext(Dispatchers.Main) { showToast("Backup restored") }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) { showToast("Invalid backup file") }
+            }
+        }
     }
 
     fun showToast(message: String) {

@@ -116,6 +116,12 @@ class PreferencesManager(context: Context) {
         return SavedTimer(endMillis = end, totalSeconds = total, label = label)
     }
 
+    fun saveLastExportMillis(millis: Long) =
+        prefs.edit().putLong(KEY_LAST_EXPORT_MILLIS, millis).apply()
+
+    fun loadLastExportMillis(): Long =
+        prefs.getLong(KEY_LAST_EXPORT_MILLIS, 0L)
+
     companion object {
         private const val KEY_WEEK = "week"
         private const val KEY_DAY = "day"
@@ -139,5 +145,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_TIMER_END = "timer_end"
         private const val KEY_TIMER_TOTAL = "timer_total"
         private const val KEY_TIMER_LABEL = "timer_label"
+
+        private const val KEY_LAST_EXPORT_MILLIS = "last_export_millis"
     }
 }

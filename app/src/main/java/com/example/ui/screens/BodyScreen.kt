@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.app.DatePickerDialog
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,12 +25,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,7 +60,9 @@ import com.example.ui.theme.AccentPresets
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.IbmPlexMono
 import com.example.ui.theme.accentPresetOf
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 private fun todayIsoDate(): String {
@@ -84,6 +91,9 @@ fun BodyScreen(
     onDeleteWeight: (Long) -> Unit,
     onSaveBenchmark: (String, String, String, String, String) -> Unit,
     onDeleteBenchmark: (Long) -> Unit,
+    lastExportMillis: Long = 0L,
+    onExportBackup: (Uri) -> Unit = {},
+    onImportBackup: (Uri) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val tokens = AppTheme.tokens
@@ -97,6 +107,28 @@ fun BodyScreen(
     var benchPullUps by remember { mutableStateOf("") }
     var benchPushUps by remember { mutableStateOf("") }
     var benchPlank by remember { mutableStateOf("") }
+    var showRestoreDialog by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) onExportBackup(uri)
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportBackup(uri)
+    }
+
+    val lastExportText = remember(lastExportMillis) {
+        if (lastExportMillis <= 0L) {
+            "Last export: never"
+        } else {
+            val fmt = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US)
+            "Last export: ${fmt.format(Date(lastExportMillis))}"
+        }
+    }
 
     fun openDatePicker(current: String, onPicked: (String) -> Unit) {
         val parts = current.split("-")
@@ -306,6 +338,72 @@ fun BodyScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Your theme, color and sound preferences are saved automatically.",
+                        fontSize = 11.5.sp,
+                        color = tokens.muted
+                    )
+                }
+            }
+        }
+
+        item(key = "backup_card", contentType = "backup") {
+            Surface(
+                color = tokens.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, tokens.line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Backup",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.fg
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Save all your workouts, weights and benchmarks to a file, or restore them from one. Keep the file in Drive or send it to yourself on WhatsApp.",
+                        fontSize = 11.5.sp,
+                        color = tokens.muted
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Button(
+                            onClick = {
+                                exportLauncher.launch("training-schedule-backup-${todayIsoDate()}.json")
+                            },
+                            shape = RoundedCornerShape(11.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = tokens.accent,
+                                contentColor = tokens.accentFg
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("backup_export_button")
+                        ) {
+                            Text("Export", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = { showRestoreDialog = true },
+                            shape = RoundedCornerShape(11.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = tokens.surface3,
+                                contentColor = tokens.fg
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("backup_import_button")
+                        ) {
+                            Text("Import", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = lastExportText,
                         fontSize = 11.5.sp,
                         color = tokens.muted
                     )
@@ -535,6 +633,50 @@ fun BodyScreen(
                 }
             }
         }
+    }
+
+    if (showRestoreDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestoreDialog = false },
+            containerColor = tokens.surface,
+            title = {
+                Text(
+                    text = "Restore backup?",
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.fg
+                )
+            },
+            text = {
+                Text(
+                    text = "This will replace all current data in the app with the data in the file.",
+                    color = tokens.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRestoreDialog = false
+                        importLauncher.launch(
+                            arrayOf("application/json", "text/plain", "application/octet-stream")
+                        )
+                    }
+                ) {
+                    Text(
+                        text = "Restore",
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.accent
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreDialog = false }) {
+                    Text(
+                        text = "Cancel",
+                        color = tokens.muted
+                    )
+                }
+            }
+        )
     }
 }
 

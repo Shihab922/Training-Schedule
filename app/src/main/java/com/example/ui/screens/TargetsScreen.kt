@@ -72,7 +72,7 @@ fun TargetsScreen(
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
     ) {
-        item(key = "targets_header") {
+        item(key = "targets_header", contentType = "header") {
             Spacer(Modifier.height(2.dp))
             Surface(
                 color = tokens.surface,
@@ -97,7 +97,7 @@ fun TargetsScreen(
             }
         }
 
-        item(key = "daily_targets_card") {
+        item(key = "daily_targets_card", contentType = "targets_card") {
             Surface(
                 color = tokens.surface,
                 shape = RoundedCornerShape(14.dp),
@@ -154,7 +154,7 @@ fun TargetsScreen(
             }
         }
 
-        item(key = "body_stats_form") {
+        item(key = "body_stats_form", contentType = "profile_form") {
             Surface(
                 color = tokens.surface,
                 shape = RoundedCornerShape(14.dp),

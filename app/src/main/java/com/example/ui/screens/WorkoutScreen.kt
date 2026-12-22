@@ -49,6 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
@@ -71,7 +73,6 @@ import com.example.ui.theme.PlusJakartaSans
 import com.example.viewmodel.ActiveWeightField
 import com.example.viewmodel.ExerciseCardModel
 import com.example.viewmodel.SetRowState
-import com.example.viewmodel.TrainingUiState
 import com.example.viewmodel.WorkoutSummaryModel
 import java.text.NumberFormat
 import kotlin.math.roundToInt
@@ -86,7 +87,15 @@ private val shape7 = RoundedCornerShape(7.dp)
 
 @Composable
 fun WorkoutScreen(
-    state: TrainingUiState,
+    day: Int,
+    dayTitle: String,
+    daySubtitle: String,
+    isTrainingDay: Boolean,
+    editing: Boolean,
+    hasCustomPlan: Boolean,
+    rawProgram: List<ExerciseDef>,
+    summary: WorkoutSummaryModel,
+    cards: List<ExerciseCardModel>,
     onToggleEdit: () -> Unit,
     onQuickRest: (Int) -> Unit,
     onStartWalk: () -> Unit,
@@ -108,16 +117,6 @@ fun WorkoutScreen(
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val tokens = AppTheme.tokens
-    val dayPlan = remember(state.day) { TrainingProgramData.dayPlan(state.day) }
-    val (summary, cards) = remember(
-        state.week,
-        state.day,
-        state.logs,
-        state.customDays,
-        state.collapsedKeys
-    ) {
-        state.buildWorkoutModels()
-    }
     val context = LocalContext.current
 
     LazyColumn(
@@ -130,20 +129,20 @@ fun WorkoutScreen(
         item(key = "summary_card", contentType = "summary") {
             Spacer(Modifier.height(2.dp))
             WorkoutSummaryCard(
-                title = dayPlan.title,
-                subtitle = dayPlan.sub,
-                editing = state.editing,
+                title = dayTitle,
+                subtitle = daySubtitle,
+                editing = editing,
                 summary = summary,
                 onToggleEdit = onToggleEdit
             )
         }
 
-        if (state.editing) {
+        if (editing) {
             item(key = "edit_card", contentType = "edit") {
                 WorkoutEditPlanCard(
-                    day = state.day,
-                    exercises = state.rawProgramForEdit(),
-                    hasCustomPlan = state.customDays.containsKey(state.day),
+                    day = day,
+                    exercises = rawProgram,
+                    hasCustomPlan = hasCustomPlan,
                     onUpdateExercise = onUpdateCustom,
                     onMoveUp = onMoveCustomUp,
                     onMoveDown = onMoveCustomDown,
@@ -158,7 +157,7 @@ fun WorkoutScreen(
                 QuickRestRow(onQuickRest = onQuickRest)
             }
 
-            if (!dayPlan.isTrainingDay && cards.isEmpty()) {
+            if (!isTrainingDay && cards.isEmpty()) {
                 item(key = "recovery_card", contentType = "recovery") {
                     ActiveRecoveryCard()
                 }
@@ -226,11 +225,6 @@ private fun WorkoutSummaryCard(
     onToggleEdit: () -> Unit
 ) {
     val tokens = AppTheme.tokens
-    val animatedProgress by animateFloatAsState(
-        targetValue = summary.progressFraction,
-        animationSpec = tween(durationMillis = 180),
-        label = "workout_progress"
-    )
     val volumeFormatted = remember(summary.totalVolume) {
         NumberFormat.getIntegerInstance().format(summary.totalVolume)
     }
@@ -320,22 +314,48 @@ private fun WorkoutSummaryCard(
                 )
             }
             Spacer(Modifier.height(7.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(7.dp)
-                    .clip(CircleShape)
-                    .background(tokens.surface3)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
-                        .height(7.dp)
-                        .clip(CircleShape)
-                        .background(tokens.accent)
-                )
-            }
+            AnimatedProgressBar(
+                progress = summary.progressFraction,
+                trackColor = tokens.surface3,
+                fillColor = tokens.accent
+            )
         }
+    }
+}
+
+/**
+ * Reads animateFloatAsState only inside graphicsLayer so progress animations
+ * never trigger recomposition or relayout of the summary card or LazyColumn.
+ */
+@Composable
+private fun AnimatedProgressBar(
+    progress: Float,
+    trackColor: Color,
+    fillColor: Color
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 180),
+        label = "workout_progress"
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(7.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .graphicsLayer {
+                    scaleX = animatedProgress.coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                .clip(CircleShape)
+                .background(fillColor)
+        )
     }
 }
 

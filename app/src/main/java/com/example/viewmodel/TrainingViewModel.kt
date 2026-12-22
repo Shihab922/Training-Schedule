@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -60,6 +61,8 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
     private var timerJob: Job? = null
     private var toastJob: Job? = null
+    private val pendingSetJobs = HashMap<String, Job>()
+    private val pendingSetEntities = HashMap<String, SetLogEntity>()
 
     init {
         loadInitialSetLogs()
@@ -90,32 +93,44 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
     private fun observeOtherTables() {
         viewModelScope.launch {
-            repository.customExercisesFlow.collect { list ->
-                val grouped = list.groupBy { it.day }.mapValues { (_, items) ->
-                    items.sortedBy { it.orderIndex }.map { entity ->
-                        ExerciseDef(
-                            type = ExerciseType.fromCode(entity.type),
-                            name = entity.name,
-                            sets = entity.sets,
-                            reps = entity.reps,
-                            rest = entity.rest,
-                            mins = entity.mins,
-                            note = entity.note
-                        )
+            repository.customExercisesFlow
+                .distinctUntilChanged()
+                .collect { list ->
+                    val grouped = list.groupBy { it.day }.mapValues { (_, items) ->
+                        items.sortedBy { it.orderIndex }.map { entity ->
+                            ExerciseDef(
+                                type = ExerciseType.fromCode(entity.type),
+                                name = entity.name,
+                                sets = entity.sets,
+                                reps = entity.reps,
+                                rest = entity.rest,
+                                mins = entity.mins,
+                                note = entity.note
+                            )
+                        }
+                    }
+                    _uiState.update { state ->
+                        if (state.customDays == grouped) state else state.copy(customDays = grouped)
                     }
                 }
-                _uiState.update { it.copy(customDays = grouped) }
-            }
         }
         viewModelScope.launch {
-            repository.weightEntriesFlow.collect { list ->
-                _uiState.update { it.copy(weights = list) }
-            }
+            repository.weightEntriesFlow
+                .distinctUntilChanged()
+                .collect { list ->
+                    _uiState.update { state ->
+                        if (state.weights == list) state else state.copy(weights = list)
+                    }
+                }
         }
         viewModelScope.launch {
-            repository.benchmarksFlow.collect { list ->
-                _uiState.update { it.copy(benchmarks = list) }
-            }
+            repository.benchmarksFlow
+                .distinctUntilChanged()
+                .collect { list ->
+                    _uiState.update { state ->
+                        if (state.benchmarks == list) state else state.copy(benchmarks = list)
+                    }
+                }
         }
     }
 
@@ -174,8 +189,66 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setActiveWeightField(field: ActiveWeightField?) {
-        if (_activeWeightField.value != field) {
+        val prev = _activeWeightField.value
+        if (prev != field) {
+            if (prev != null) {
+                flushPendingSetWrite(
+                    week = _uiState.value.week,
+                    day = _uiState.value.day,
+                    exerciseName = prev.exerciseName,
+                    setIndex = prev.setIndex
+                )
+            }
             _activeWeightField.value = field
+        }
+    }
+
+    private fun setWriteKey(week: Int, day: Int, exerciseName: String, setIndex: Int): String =
+        "$week|$day|$exerciseName|$setIndex"
+
+    private fun scheduleDebouncedSetWrite(entity: SetLogEntity) {
+        val key = setWriteKey(entity.week, entity.day, entity.exerciseName, entity.setIndex)
+        synchronized(pendingSetEntities) {
+            pendingSetEntities[key] = entity
+            pendingSetJobs[key]?.cancel()
+            pendingSetJobs[key] = viewModelScope.launch(Dispatchers.IO) {
+                delay(400L)
+                val toWrite = synchronized(pendingSetEntities) {
+                    pendingSetJobs.remove(key)
+                    pendingSetEntities.remove(key)
+                }
+                if (toWrite != null) {
+                    repository.upsertSetLog(toWrite)
+                }
+            }
+        }
+    }
+
+    fun flushPendingSetWrite(week: Int, day: Int, exerciseName: String, setIndex: Int) {
+        val key = setWriteKey(week, day, exerciseName, setIndex)
+        val toWrite = synchronized(pendingSetEntities) {
+            pendingSetJobs.remove(key)?.cancel()
+            pendingSetEntities.remove(key)
+        }
+        if (toWrite != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                repository.upsertSetLog(toWrite)
+            }
+        }
+    }
+
+    private fun flushAllPendingSetWrites() {
+        val entities = synchronized(pendingSetEntities) {
+            pendingSetJobs.values.forEach { it.cancel() }
+            pendingSetJobs.clear()
+            val copy = pendingSetEntities.values.toList()
+            pendingSetEntities.clear()
+            copy
+        }
+        if (entities.isNotEmpty()) {
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                repository.upsertSetLogs(entities)
+            }
         }
     }
 
@@ -228,7 +301,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             reps = newRow.reps,
             done = newRow.done
         )
-        viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
+        scheduleDebouncedSetWrite(entity)
     }
 
     fun updateSetReps(exerciseName: String, setIndex: Int, rawValue: String) {
@@ -247,7 +320,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             reps = newRow.reps,
             done = newRow.done
         )
-        viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
+        scheduleDebouncedSetWrite(entity)
     }
 
     fun toggleSetDone(exerciseName: String, setIndex: Int, restSeconds: Int) {
@@ -257,6 +330,12 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val newRow = current.copy(done = newDone)
         // Instant optimistic update on the current frame
         applyInMemorySetUpdate(state.week, state.day, exerciseName, setIndex, newRow)
+        // Cancel any pending debounced write for this set and save immediately
+        val key = setWriteKey(state.week, state.day, exerciseName, setIndex)
+        synchronized(pendingSetEntities) {
+            pendingSetJobs.remove(key)?.cancel()
+            pendingSetEntities.remove(key)
+        }
         val entity = SetLogEntity(
             week = state.week,
             day = state.day,
@@ -462,6 +541,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             while (isActive) {
                 val current = _timerState.value ?: break
                 if (current.finished) break
+                val now = System.currentTimeMillis()
                 val left = remainingSecondsFromEnd(current.endMillis)
                 if (left <= 0) {
                     repository.saveTimer(null)
@@ -482,7 +562,10 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         lastBeepSecond = beepSec
                     )
                 }
-                delay(250)
+                // Align next wake-up directly to the next whole-second boundary of endMillis
+                val remMs = (current.endMillis - now) % 1000L
+                val sleepMs = if (remMs <= 0L) 1000L else remMs
+                delay(sleepMs + 15L)
             }
         }
     }
@@ -572,6 +655,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        flushAllPendingSetWrites()
         super.onCleared()
         timerJob?.cancel()
         toastJob?.cancel()

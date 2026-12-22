@@ -35,47 +35,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.TrainingProgramData
+import com.example.data.WeightEntryEntity
 import com.example.ui.components.AreaLineChart
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.IbmPlexMono
-import com.example.viewmodel.TrainingUiState
+import com.example.viewmodel.ChartPoint
 import java.util.Locale
 
 @Composable
 fun ProgressScreen(
-    state: TrainingUiState,
+    exerciseNames: List<String>,
+    selectedEx: String,
+    liftPoints: List<ChartPoint>,
+    weightPoints: List<ChartPoint>,
+    sortedWeights: List<WeightEntryEntity>,
+    weightDelta: Double?,
     onSelectChartExercise: (String) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val tokens = AppTheme.tokens
-    val bestLifts = remember(state.logs) { state.bestLifts() }
-    val exerciseNames = remember(bestLifts) { bestLifts.keys.sorted() }
-    val selectedEx = remember(state.chartEx, exerciseNames) {
-        if (state.chartEx.isNotEmpty() && state.chartEx in exerciseNames) {
-            state.chartEx
-        } else {
-            exerciseNames.firstOrNull().orEmpty()
-        }
-    }
-    val liftPoints = remember(selectedEx, state.logs) {
-        if (selectedEx.isNotEmpty()) state.liftHistory(selectedEx) else emptyList()
-    }
-    val weightPoints = remember(state.weights) { state.weightChartPoints() }
-
-    val sortedWeights = remember(state.weights) {
-        state.weights.sortedWith(compareBy({ it.date }, { it.id }))
-    }
     val latestW = sortedWeights.lastOrNull()
-    val firstW = sortedWeights.firstOrNull()
-    val weightDelta = remember(sortedWeights) {
-        if (sortedWeights.size > 1 && latestW != null && firstW != null) {
-            val l = TrainingProgramData.parseNum(latestW.kg)
-            val f = TrainingProgramData.parseNum(firstW.kg)
-            if (l != null && f != null) l - f else null
-        } else null
-    }
-
     var menuExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -85,7 +64,7 @@ fun ProgressScreen(
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
     ) {
-        item(key = "prog_header") {
+        item(key = "prog_header", contentType = "header") {
             Spacer(Modifier.height(2.dp))
             Surface(
                 color = tokens.surface,
@@ -110,7 +89,7 @@ fun ProgressScreen(
             }
         }
 
-        item(key = "strength_card") {
+        item(key = "strength_card", contentType = "chart_card") {
             Surface(
                 color = tokens.surface,
                 shape = RoundedCornerShape(14.dp),
@@ -232,7 +211,7 @@ fun ProgressScreen(
             }
         }
 
-        item(key = "bodyweight_trend_card") {
+        item(key = "bodyweight_trend_card", contentType = "chart_card") {
             Surface(
                 color = tokens.surface,
                 shape = RoundedCornerShape(14.dp),

@@ -143,28 +143,56 @@ private fun TrainingScheduleApp(
                 val listPadding = remember { PaddingValues(top = 10.dp, bottom = 76.dp) }
 
                 when (state.tab) {
-                    AppTab.TRAIN -> WorkoutScreen(
-                        state = state,
-                        onToggleEdit = viewModel::toggleEditing,
-                        onQuickRest = { sec -> viewModel.startTimer(sec, "Rest ${sec}s") },
-                        onStartWalk = { viewModel.startTimer(30 * 60, "Active Walk") },
-                        onStartCardio = { ex -> viewModel.startTimer(ex.mins * 60, ex.name) },
-                        onToggleFold = viewModel::toggleFold,
-                        onCopyPrevious = viewModel::copyPreviousWeek,
-                        onFillDown = viewModel::fillDownFirstSetWeight,
-                        onWeightFocus = viewModel::setActiveWeightField,
-                        onWeightChange = viewModel::updateSetWeight,
-                        onRepsChange = viewModel::updateSetReps,
-                        onToggleDone = viewModel::toggleSetDone,
-                        onUpdateCustom = viewModel::updateCustomExercise,
-                        onMoveCustomUp = viewModel::moveCustomExerciseUp,
-                        onMoveCustomDown = viewModel::moveCustomExerciseDown,
-                        onRemoveCustom = viewModel::removeCustomExercise,
-                        onAddCustomLift = viewModel::addCustomLift,
-                        onAddCustomCardio = viewModel::addCustomCardio,
-                        onResetCustomDay = viewModel::resetCustomDay,
-                        contentPadding = listPadding
-                    )
+                    AppTab.TRAIN -> {
+                        val dayPlan = remember(state.day) {
+                            com.example.data.TrainingProgramData.dayPlan(state.day)
+                        }
+                        val (summary, cards) = remember(
+                            state.week,
+                            state.day,
+                            state.logs,
+                            state.customDays,
+                            state.collapsedKeys
+                        ) {
+                            state.buildWorkoutModels()
+                        }
+                        val rawProgram = remember(state.day, state.customDays) {
+                            state.rawProgramForEdit(state.day)
+                        }
+                        val hasCustomPlan = remember(state.day, state.customDays) {
+                            state.customDays.containsKey(state.day)
+                        }
+                        WorkoutScreen(
+                            day = state.day,
+                            dayTitle = dayPlan.title,
+                            daySubtitle = dayPlan.sub,
+                            isTrainingDay = dayPlan.isTrainingDay,
+                            editing = state.editing,
+                            hasCustomPlan = hasCustomPlan,
+                            rawProgram = rawProgram,
+                            summary = summary,
+                            cards = cards,
+                            onToggleEdit = viewModel::toggleEditing,
+                            onQuickRest = remember(viewModel) { { sec: Int -> viewModel.startTimer(sec, "Rest ${sec}s") } },
+                            onStartWalk = remember(viewModel) { { viewModel.startTimer(30 * 60, "Active Walk") } },
+                            onStartCardio = remember(viewModel) { { ex -> viewModel.startTimer(ex.mins * 60, ex.name) } },
+                            onToggleFold = viewModel::toggleFold,
+                            onCopyPrevious = viewModel::copyPreviousWeek,
+                            onFillDown = viewModel::fillDownFirstSetWeight,
+                            onWeightFocus = viewModel::setActiveWeightField,
+                            onWeightChange = viewModel::updateSetWeight,
+                            onRepsChange = viewModel::updateSetReps,
+                            onToggleDone = viewModel::toggleSetDone,
+                            onUpdateCustom = viewModel::updateCustomExercise,
+                            onMoveCustomUp = viewModel::moveCustomExerciseUp,
+                            onMoveCustomDown = viewModel::moveCustomExerciseDown,
+                            onRemoveCustom = viewModel::removeCustomExercise,
+                            onAddCustomLift = viewModel::addCustomLift,
+                            onAddCustomCardio = viewModel::addCustomCardio,
+                            onResetCustomDay = viewModel::resetCustomDay,
+                            contentPadding = listPadding
+                        )
+                    }
 
                     AppTab.TARGETS -> TargetsScreen(
                         profile = state.profile,
@@ -172,14 +200,50 @@ private fun TrainingScheduleApp(
                         contentPadding = listPadding
                     )
 
-                    AppTab.PROGRESS -> ProgressScreen(
-                        state = state,
-                        onSelectChartExercise = viewModel::selectChartExercise,
-                        contentPadding = listPadding
-                    )
+                    AppTab.PROGRESS -> {
+                        val bestLifts = remember(state.logs) { state.bestLifts() }
+                        val exerciseNames = remember(bestLifts) { bestLifts.keys.sorted() }
+                        val selectedEx = remember(state.chartEx, exerciseNames) {
+                            if (state.chartEx.isNotEmpty() && state.chartEx in exerciseNames) {
+                                state.chartEx
+                            } else {
+                                exerciseNames.firstOrNull().orEmpty()
+                            }
+                        }
+                        val liftPoints = remember(selectedEx, state.logs) {
+                            if (selectedEx.isNotEmpty()) state.liftHistory(selectedEx) else emptyList()
+                        }
+                        val weightPoints = remember(state.weights) { state.weightChartPoints() }
+                        val sortedWeights = remember(state.weights) {
+                            state.weights.sortedWith(compareBy({ it.date }, { it.id }))
+                        }
+                        val weightDelta = remember(sortedWeights) {
+                            val latest = sortedWeights.lastOrNull()
+                            val first = sortedWeights.firstOrNull()
+                            if (sortedWeights.size > 1 && latest != null && first != null) {
+                                val l = com.example.data.TrainingProgramData.parseNum(latest.kg)
+                                val f = com.example.data.TrainingProgramData.parseNum(first.kg)
+                                if (l != null && f != null) l - f else null
+                            } else null
+                        }
+                        ProgressScreen(
+                            exerciseNames = exerciseNames,
+                            selectedEx = selectedEx,
+                            liftPoints = liftPoints,
+                            weightPoints = weightPoints,
+                            sortedWeights = sortedWeights,
+                            weightDelta = weightDelta,
+                            onSelectChartExercise = viewModel::selectChartExercise,
+                            contentPadding = listPadding
+                        )
+                    }
 
                     AppTab.BODY -> BodyScreen(
-                        state = state,
+                        isDark = state.isDark,
+                        accentKey = state.accentKey,
+                        muted = state.muted,
+                        weights = state.weights,
+                        benchmarks = state.benchmarks,
                         onToggleTheme = viewModel::toggleTheme,
                         onToggleSound = viewModel::toggleSoundMuted,
                         onSelectAccent = viewModel::selectAccent,

@@ -1,0 +1,46 @@
+# Baseline Profile for Training Schedule hot startup, navigation, and Workout scrolling paths
+# Startup & Activity
+HSPLcom/example/MainActivity;-><init>()V
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/MainActivityKt;->TrainingScheduleApp(Lcom/example/viewmodel/TrainingViewModel;Lcom/example/viewmodel/TrainingUiState;Landroidx/compose/runtime/Composer;I)V
+HSPLcom/example/MainActivityKt;->BottomBarSlot(Lcom/example/viewmodel/TrainingViewModel;Lcom/example/data/AppTab;Landroidx/compose/runtime/Composer;I)V
+HSPLcom/example/MainActivityKt;->PlatePickerOverlay(Lcom/example/viewmodel/TrainingViewModel;ZLandroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;I)V
+HSPLcom/example/MainActivityKt;->TimerKeepScreenOnEffect(Lcom/example/viewmodel/TrainingViewModel;Landroidx/activity/ComponentActivity;Landroidx/compose/runtime/Composer;I)V
+HSPLcom/example/MainActivityKt;->ToastOverlay(Lcom/example/viewmodel/TrainingViewModel;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;I)V
+
+# Theme & Navigation
+HSPLcom/example/ui/theme/ThemeKt;->TrainingScheduleTheme(ZLjava/lang/String;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+HSPLcom/example/ui/theme/ThemeKt;->buildAppTokens(ZLjava/lang/String;)Lcom/example/ui/theme/AppTokens;
+HSPLcom/example/ui/components/TopScheduleBarKt;->TopScheduleBar(IILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+HSPLcom/example/ui/components/BottomBarAndTimerKt;->BottomBarAndTimer(Lcom/example/data/AppTab;Lcom/example/viewmodel/TimerState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+HSPLcom/example/ui/components/PlatePickerBarKt;->PlatePickerBar(Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+
+# Workout Screen & LazyColumn scrolling
+HSPLcom/example/ui/screens/WorkoutScreenKt;->WorkoutScreen(**)V
+HSPLcom/example/ui/screens/WorkoutScreenKt;->WorkoutSummaryCard(**)V
+HSPLcom/example/ui/screens/WorkoutScreenKt;->AnimatedProgressBar(**)V
+HSPLcom/example/ui/screens/WorkoutScreenKt;->QuickRestRow(**)V
+HSPLcom/example/ui/screens/WorkoutScreenKt;->ExerciseCard(**)V
+HSPLcom/example/ui/screens/WorkoutScreenKt;->ActionPill(**)V
+HSPLcom/example/ui/screens/WorkoutScreenKt;->SetInputRow(**)V
+HSPLcom/example/ui/screens/WorkoutScreenKt;->SetNumberField(**)V
+HSPLcom/example/ui/screens/WorkoutScreenKt;->CardioCard(**)V
+
+# Secondary screens
+HSPLcom/example/ui/screens/TargetsScreenKt;->TargetsScreen(**)V
+HSPLcom/example/ui/screens/ProgressScreenKt;->ProgressScreen(**)V
+HSPLcom/example/ui/screens/BodyScreenKt;->BodyScreen(**)V
+HSPLcom/example/ui/components/AreaLineChartKt;->AreaLineChart(**)V
+
+# ViewModel & Data layer
+HSPLcom/example/viewmodel/TrainingViewModel;-><init>(Landroid/app/Application;)V
+HSPLcom/example/viewmodel/TrainingViewModel;->applyInMemorySetUpdate(**)V
+HSPLcom/example/viewmodel/TrainingViewModel;->scheduleDebouncedSetWrite(**)V
+HSPLcom/example/viewmodel/TrainingViewModel;->toggleSetDone(**)V
+HSPLcom/example/viewmodel/TrainingViewModel;->startTimer(ILjava/lang/String;)V
+HSPLcom/example/viewmodel/TrainingUiState;->buildWorkoutModels()Lkotlin/Pair;
+HSPLcom/example/viewmodel/TrainingUiState;->effectiveProgram(II)Ljava/util/List;
+HSPLcom/example/viewmodel/TrainingUiState;->setRow(IILjava/lang/String;I)Lcom/example/viewmodel/SetRowState;
+HSPLcom/example/data/TrainingDatabase$Companion;->getInstance(Landroid/content/Context;)Lcom/example/data/TrainingDatabase;
+HSPLcom/example/data/PreferencesManager;->load()Lcom/example/data/AppPrefsSnapshot;
+HSPLcom/example/data/TrainingProgramData;->calculateTargets(Lcom/example/data/NutritionProfile;)Lcom/example/data/NutritionTargets;

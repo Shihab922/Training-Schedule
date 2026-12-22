@@ -1,12 +1,14 @@
 package com.example.data
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
+@Immutable
 @Entity(
     tableName = "set_logs",
     primaryKeys = ["week", "day", "exerciseName", "setIndex"]
@@ -21,6 +23,7 @@ data class SetLogEntity(
     val done: Boolean = false
 )
 
+@Immutable
 @Entity(
     tableName = "custom_exercises",
     primaryKeys = ["day", "orderIndex"]
@@ -37,6 +40,7 @@ data class CustomExerciseEntity(
     val note: String
 )
 
+@Immutable
 @Entity(tableName = "weight_entries")
 data class WeightEntryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -44,6 +48,7 @@ data class WeightEntryEntity(
     val kg: String
 )
 
+@Immutable
 @Entity(tableName = "benchmark_entries")
 data class BenchmarkEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

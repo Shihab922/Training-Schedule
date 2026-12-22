@@ -49,11 +49,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.BenchmarkEntity
+import com.example.data.WeightEntryEntity
 import com.example.ui.theme.AccentPresets
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.IbmPlexMono
 import com.example.ui.theme.accentPresetOf
-import com.example.viewmodel.TrainingUiState
 import java.util.Calendar
 import java.util.Locale
 
@@ -71,7 +72,11 @@ private fun todayIsoDate(): String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BodyScreen(
-    state: TrainingUiState,
+    isDark: Boolean,
+    accentKey: String,
+    muted: Boolean,
+    weights: List<WeightEntryEntity>,
+    benchmarks: List<BenchmarkEntity>,
     onToggleTheme: () -> Unit,
     onToggleSound: () -> Unit,
     onSelectAccent: (String) -> Unit,
@@ -111,7 +116,7 @@ fun BodyScreen(
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
     ) {
-        item(key = "body_header") {
+        item(key = "body_header", contentType = "header") {
             Spacer(Modifier.height(2.dp))
             Surface(
                 color = tokens.surface,
@@ -136,7 +141,7 @@ fun BodyScreen(
             }
         }
 
-        item(key = "settings_card") {
+        item(key = "settings_card", contentType = "settings") {
             Surface(
                 color = tokens.surface,
                 shape = RoundedCornerShape(14.dp),
@@ -188,7 +193,7 @@ fun BodyScreen(
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
                             ) {
                                 Text(
-                                    text = if (state.isDark) "Dark" else "Light",
+                                    text = if (isDark) "Dark" else "Light",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = tokens.fg
@@ -200,7 +205,7 @@ fun BodyScreen(
                     HorizontalDivider(color = tokens.line, thickness = 1.dp)
 
                     // Sound toggle
-                    val soundOn = !state.muted
+                    val soundOn = !muted
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -256,7 +261,7 @@ fun BodyScreen(
                             color = tokens.fg
                         )
                         Text(
-                            text = accentPresetOf(state.accentKey).label,
+                            text = accentPresetOf(accentKey).label,
                             fontSize = 11.sp,
                             color = tokens.muted
                         )
@@ -266,8 +271,8 @@ fun BodyScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             AccentPresets.forEach { preset ->
-                                val swatchColor = if (state.isDark) preset.darkAccent else preset.lightAccent
-                                val isSelected = state.accentKey == preset.key
+                                val swatchColor = if (isDark) preset.darkAccent else preset.lightAccent
+                                val isSelected = accentKey == preset.key
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -308,7 +313,7 @@ fun BodyScreen(
             }
         }
 
-        item(key = "log_weight_card") {
+        item(key = "log_weight_card", contentType = "form_card") {
             Surface(
                 color = tokens.surface,
                 shape = RoundedCornerShape(14.dp),
@@ -357,10 +362,10 @@ fun BodyScreen(
                         Text("Save Bodyweight", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
 
-                    if (state.weights.isNotEmpty()) {
+                    if (weights.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         HorizontalDivider(color = tokens.line, thickness = 1.dp)
-                        state.weights.take(5).forEachIndexed { idx, entry ->
+                        weights.take(5).forEachIndexed { idx, entry ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -385,7 +390,7 @@ fun BodyScreen(
                                 }
                                 DeleteSmallButton(onClick = { onDeleteWeight(entry.id) })
                             }
-                            if (idx < state.weights.take(5).lastIndex) {
+                            if (idx < weights.take(5).lastIndex) {
                                 HorizontalDivider(color = tokens.line, thickness = 1.dp)
                             }
                         }
@@ -394,7 +399,7 @@ fun BodyScreen(
             }
         }
 
-        item(key = "benchmarks_card") {
+        item(key = "benchmarks_card", contentType = "form_card") {
             Surface(
                 color = tokens.surface,
                 shape = RoundedCornerShape(14.dp),
@@ -475,10 +480,10 @@ fun BodyScreen(
                         Text("Log Benchmark Test", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
 
-                    if (state.benchmarks.isNotEmpty()) {
+                    if (benchmarks.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         HorizontalDivider(color = tokens.line, thickness = 1.dp)
-                        state.benchmarks.take(4).forEachIndexed { idx, b ->
+                        benchmarks.take(4).forEachIndexed { idx, b ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -522,7 +527,7 @@ fun BodyScreen(
                                 }
                                 DeleteSmallButton(onClick = { onDeleteBenchmark(b.id) })
                             }
-                            if (idx < state.benchmarks.take(4).lastIndex) {
+                            if (idx < benchmarks.take(4).lastIndex) {
                                 HorizontalDivider(color = tokens.line, thickness = 1.dp)
                             }
                         }

@@ -245,7 +245,7 @@ fun BottomBarAndTimer(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            color = tokens.barBg,
+            color = tokens.surface.copy(alpha = if (tokens.isDark) 0.94f else 0.96f),
             shape = PillShape,
             border = BorderStroke(1.dp, tokens.cardBorder),
             modifier = Modifier

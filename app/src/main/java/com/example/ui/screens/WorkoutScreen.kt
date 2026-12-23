@@ -9,10 +9,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,9 +23,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -47,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -524,6 +527,7 @@ private fun CardioCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExerciseCard(
     model: ExerciseCardModel,
@@ -554,6 +558,7 @@ private fun ExerciseCard(
         modifier = Modifier
             .fillMaxWidth()
             .glassCard(tokens = tokens, borderColor = cardBorder, shape = GlassCardShape)
+            .clipToBounds()
             .animateContentSize(animationSpec = tween(durationMillis = 150))
     ) {
         Row(
@@ -594,6 +599,7 @@ private fun ExerciseCard(
             ) {
                 Box(
                     modifier = Modifier
+                        .widthIn(max = 128.dp)
                         .clip(GlassChipShape)
                         .background(tokens.chipBg)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -603,7 +609,10 @@ private fun ExerciseCard(
                         fontFamily = IbmPlexMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
-                        color = if (model.doneCount > 0 && !model.isAllDone) tokens.accent else tokens.muted
+                        color = if (model.doneCount > 0 && !model.isAllDone) tokens.accent else tokens.muted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (model.isAllDone) {
@@ -635,44 +644,60 @@ private fun ExerciseCard(
                     .fillMaxWidth()
                     .padding(vertical = 14.dp)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 14.dp)
                 ) {
-                    ActionPill(label = "Rest ${exercise.rest}s", onClick = null)
-                    ActionPill(label = "Form", onClick = onOpenForm)
-                    if (model.prevWeek != null && !model.prevBestKg.isNullOrBlank()) {
+                    val chipMaxWidth = maxWidth
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         ActionPill(
-                            label = "Wk ${model.prevWeek}: ${model.prevBestKg}kg",
-                            bg = tokens.restSoft,
-                            fg = tokens.rest,
-                            borderColor = tokens.rest.copy(alpha = 0.3f),
-                            onClick = onCopyPrevious
+                            label = "Rest ${exercise.rest}s",
+                            onClick = null,
+                            modifier = Modifier.widthIn(max = chipMaxWidth)
                         )
-                    }
-                    if (model.suggestion != null) {
-                        val s = model.suggestion
                         ActionPill(
-                            label = s.text,
-                            bg = if (s.isHold) tokens.chipBg else tokens.accentSoft,
-                            fg = if (s.isHold) tokens.muted else tokens.accent,
-                            borderColor = if (s.isHold) tokens.cardBorder else tokens.accent.copy(alpha = 0.35f),
-                            onClick = s.weightText?.let { wt -> { onApplySuggestion(wt) } },
-                            modifier = Modifier.testTag("suggestion_chip")
+                            label = "Form",
+                            onClick = onOpenForm,
+                            modifier = Modifier.widthIn(max = chipMaxWidth)
                         )
-                    }
-                    if (!model.firstSetWeight.isNullOrBlank()) {
-                        ActionPill(
-                            label = "Fill down ${model.firstSetWeight} kg",
-                            bg = tokens.accentSoft,
-                            fg = tokens.accent,
-                            borderColor = tokens.accent.copy(alpha = 0.3f),
-                            onClick = onFillDown
-                        )
+                        if (model.prevWeek != null && !model.prevBestKg.isNullOrBlank()) {
+                            ActionPill(
+                                label = "Wk ${model.prevWeek}: ${model.prevBestKg}kg",
+                                bg = tokens.restSoft,
+                                fg = tokens.rest,
+                                borderColor = tokens.rest.copy(alpha = 0.3f),
+                                onClick = onCopyPrevious,
+                                modifier = Modifier.widthIn(max = chipMaxWidth)
+                            )
+                        }
+                        if (model.suggestion != null) {
+                            val s = model.suggestion
+                            ActionPill(
+                                label = s.text,
+                                bg = if (s.isHold) tokens.chipBg else tokens.accentSoft,
+                                fg = if (s.isHold) tokens.muted else tokens.accent,
+                                borderColor = if (s.isHold) tokens.cardBorder else tokens.accent.copy(alpha = 0.35f),
+                                onClick = s.weightText?.let { wt -> { onApplySuggestion(wt) } },
+                                modifier = Modifier
+                                    .widthIn(max = chipMaxWidth)
+                                    .testTag("suggestion_chip")
+                            )
+                        }
+                        if (!model.firstSetWeight.isNullOrBlank()) {
+                            ActionPill(
+                                label = "Fill down ${model.firstSetWeight} kg",
+                                bg = tokens.accentSoft,
+                                fg = tokens.accent,
+                                borderColor = tokens.accent.copy(alpha = 0.3f),
+                                onClick = onFillDown,
+                                modifier = Modifier.widthIn(max = chipMaxWidth)
+                            )
+                        }
                     }
                 }
 
@@ -735,15 +760,23 @@ private fun ExerciseCard(
                             text = "WARMUP",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                            color = tokens.accent
+                            letterSpacing = 0.6.sp,
+                            color = tokens.accent,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = model.warmupRows.joinToString(" / ") { it.repsPlaceholder } + " reps",
                             fontFamily = IbmPlexMono,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = tokens.accent
+                            color = tokens.accent,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                     Spacer(Modifier.height(2.dp))
@@ -784,35 +817,44 @@ private fun ExerciseCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "SET",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = 0.4.sp,
                         color = tokens.muted,
                         textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.width(30.dp)
                     )
                     Text(
                         text = "WEIGHT (KG)",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = 0.2.sp,
                         color = tokens.muted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(0.82f)
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(0.85f)
                     )
                     Text(
                         text = "REPS",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = 0.4.sp,
                         color = tokens.muted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1.18f)
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1.15f)
                     )
                     Box(
                         contentAlignment = Alignment.Center,
@@ -887,7 +929,9 @@ private fun ActionPill(
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             color = resolvedFg,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -916,7 +960,7 @@ private fun WarmupSetRow(
     val badgeBg = if (row.done) tokens.accent.copy(alpha = 0.09f) else tokens.accent.copy(alpha = 0.14f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp)
@@ -938,7 +982,9 @@ private fun WarmupSetRow(
                 fontFamily = IbmPlexMono,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
-                color = if (row.done) tokens.muted else tokens.accent
+                color = if (row.done) tokens.muted else tokens.accent,
+                maxLines = 1,
+                softWrap = false
             )
         }
         SetNumberField(
@@ -948,7 +994,7 @@ private fun WarmupSetRow(
             keyboardType = KeyboardType.Decimal,
             onValueChange = onWeightChange,
             modifier = Modifier
-                .weight(0.82f)
+                .weight(0.85f)
                 .onFocusChanged { onWeightFocusChanged(it.isFocused) }
         )
         SetNumberField(
@@ -957,7 +1003,7 @@ private fun WarmupSetRow(
             dimmed = row.done,
             keyboardType = KeyboardType.Number,
             onValueChange = onRepsChange,
-            modifier = Modifier.weight(1.18f)
+            modifier = Modifier.weight(1.15f)
         )
         Box(
             contentAlignment = Alignment.Center,
@@ -993,6 +1039,7 @@ private fun WarmupSetRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SetInputRow(
     setNumber: Int,
@@ -1026,7 +1073,7 @@ private fun SetInputRow(
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = rowModifier
         ) {
             // Set badge
@@ -1058,7 +1105,9 @@ private fun SetInputRow(
                             fontSize = 7.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = tokens.accent,
-                            letterSpacing = 0.3.sp
+                            letterSpacing = 0.2.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -1072,7 +1121,7 @@ private fun SetInputRow(
                 keyboardType = KeyboardType.Decimal,
                 onValueChange = onWeightChange,
                 modifier = Modifier
-                    .weight(0.82f)
+                    .weight(0.85f)
                     .onFocusChanged { onWeightFocusChanged(it.isFocused) }
             )
 
@@ -1080,13 +1129,13 @@ private fun SetInputRow(
             if (isNext) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1.18f)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1.15f)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(30.dp)
+                            .width(28.dp)
                             .height(44.dp)
                             .clip(GlassInputShape)
                             .background(tokens.inputBg)
@@ -1111,7 +1160,7 @@ private fun SetInputRow(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(30.dp)
+                            .width(28.dp)
                             .height(44.dp)
                             .clip(GlassInputShape)
                             .background(tokens.inputBg)
@@ -1133,7 +1182,7 @@ private fun SetInputRow(
                     dimmed = row.done,
                     keyboardType = KeyboardType.Number,
                     onValueChange = onRepsChange,
-                    modifier = Modifier.weight(1.18f)
+                    modifier = Modifier.weight(1.15f)
                 )
             }
 
@@ -1171,9 +1220,9 @@ private fun SetInputRow(
         }
 
         if (showRirRow) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, end = 6.dp)
@@ -1200,7 +1249,10 @@ private fun SetInputRow(
                             text = label,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (selectedRir) tokens.accent else tokens.muted
+                            color = if (selectedRir) tokens.accent else tokens.muted,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1238,7 +1290,10 @@ private fun SetNumberField(
                 text = placeholder,
                 fontSize = 12.sp,
                 color = tokens.muted,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
         BasicTextField(
@@ -1257,7 +1312,7 @@ private fun SetNumberField(
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { isFocused = it.isFocused }
-                .padding(horizontal = 6.dp)
+                .padding(horizontal = 4.dp)
         )
     }
 }

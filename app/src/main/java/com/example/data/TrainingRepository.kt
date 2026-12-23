@@ -28,10 +28,12 @@ class TrainingRepository(
     fun saveProfile(profile: NutritionProfile) = prefs.saveProfile(profile)
     fun saveTimer(timer: SavedTimer?) = prefs.saveTimer(timer)
     fun loadTimer(): SavedTimer? = prefs.loadTimer()
-    fun saveWorkoutStartMillis(week: Int, day: Int, startMillis: Long) =
-        prefs.saveWorkoutStartMillis(week, day, startMillis)
-    fun loadWorkoutStartMillis(week: Int, day: Int): Long =
-        prefs.loadWorkoutStartMillis(week, day)
+    fun saveWorkoutStopwatch(week: Int, day: Int, state: WorkoutStopwatchState) =
+        prefs.saveWorkoutStopwatch(week, day, state)
+    fun loadWorkoutStopwatch(week: Int, day: Int): WorkoutStopwatchState =
+        prefs.loadWorkoutStopwatch(week, day)
+    fun clearWorkoutStopwatch(week: Int, day: Int) =
+        prefs.clearWorkoutStopwatch(week, day)
     fun saveLastExportMillis(millis: Long) = prefs.saveLastExportMillis(millis)
     fun loadLastExportMillis(): Long = prefs.loadLastExportMillis()
 

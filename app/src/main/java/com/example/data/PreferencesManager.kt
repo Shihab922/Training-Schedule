@@ -36,6 +36,53 @@ data class AppPrefsSnapshot(
     val warmupsEnabled: Boolean = true
 )
 
+data class WorkoutStopwatchState(
+    val accumulatedMillis: Long = 0L,
+    val lastActivityMillis: Long = 0L,
+    val finished: Boolean = false
+) {
+    val isRunning: Boolean
+        get() = lastActivityMillis > 0L && !finished
+
+    fun displayedMillis(nowMillis: Long): Long {
+        if (lastActivityMillis <= 0L) return 0L
+        if (finished) return accumulatedMillis.coerceAtLeast(0L)
+        val delta = (nowMillis - lastActivityMillis).coerceIn(0L, MAX_IDLE_MILLIS)
+        return (accumulatedMillis + delta).coerceAtLeast(0L)
+    }
+
+    fun isIdleExpired(nowMillis: Long): Boolean =
+        isRunning && (nowMillis - lastActivityMillis) >= MAX_IDLE_MILLIS
+
+    fun onWorkingSetToggled(
+        nowMillis: Long,
+        doneSets: Int,
+        totalSets: Int
+    ): WorkoutStopwatchState {
+        if (doneSets <= 0) {
+            return WorkoutStopwatchState()
+        }
+        val shouldFinish = totalSets > 0 && doneSets >= totalSets
+        val nextAccumulated = when {
+            lastActivityMillis <= 0L -> 0L
+            finished -> accumulatedMillis.coerceAtLeast(0L)
+            else -> {
+                val delta = (nowMillis - lastActivityMillis).coerceIn(0L, MAX_IDLE_MILLIS)
+                (accumulatedMillis + delta).coerceAtLeast(0L)
+            }
+        }
+        return WorkoutStopwatchState(
+            accumulatedMillis = nextAccumulated,
+            lastActivityMillis = nowMillis,
+            finished = shouldFinish
+        )
+    }
+
+    companion object {
+        const val MAX_IDLE_MILLIS: Long = 10L * 60L * 1000L
+    }
+}
+
 class PreferencesManager(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("winterplan_prefs", Context.MODE_PRIVATE)
@@ -148,19 +195,56 @@ class PreferencesManager(context: Context) {
         )
     }
 
-    fun saveWorkoutStartMillis(week: Int, day: Int, startMillis: Long) {
-        val key = workoutStartKey(week, day)
-        if (startMillis <= 0L) {
-            prefs.edit().remove(key).apply()
+    fun saveWorkoutStopwatch(week: Int, day: Int, state: WorkoutStopwatchState) {
+        val accKey = stopwatchAccKey(week, day)
+        val lastKey = stopwatchLastKey(week, day)
+        val finKey = stopwatchFinKey(week, day)
+        val legacyKey = legacyWorkoutStartKey(week, day)
+        if (state.lastActivityMillis <= 0L && state.accumulatedMillis <= 0L && !state.finished) {
+            prefs.edit()
+                .remove(accKey)
+                .remove(lastKey)
+                .remove(finKey)
+                .remove(legacyKey)
+                .apply()
         } else {
-            prefs.edit().putLong(key, startMillis).apply()
+            prefs.edit()
+                .putLong(accKey, state.accumulatedMillis.coerceAtLeast(0L))
+                .putLong(lastKey, state.lastActivityMillis.coerceAtLeast(0L))
+                .putBoolean(finKey, state.finished)
+                .remove(legacyKey)
+                .apply()
         }
     }
 
-    fun loadWorkoutStartMillis(week: Int, day: Int): Long =
-        prefs.getLong(workoutStartKey(week, day), 0L)
+    fun loadWorkoutStopwatch(week: Int, day: Int): WorkoutStopwatchState {
+        val last = prefs.getLong(stopwatchLastKey(week, day), 0L)
+        val acc = prefs.getLong(stopwatchAccKey(week, day), 0L).coerceAtLeast(0L)
+        val fin = prefs.getBoolean(stopwatchFinKey(week, day), false)
+        if (last <= 0L && acc <= 0L && !fin) {
+            return WorkoutStopwatchState()
+        }
+        return WorkoutStopwatchState(
+            accumulatedMillis = acc,
+            lastActivityMillis = last,
+            finished = fin
+        )
+    }
 
-    private fun workoutStartKey(week: Int, day: Int): String =
+    fun clearWorkoutStopwatch(week: Int, day: Int) {
+        saveWorkoutStopwatch(week, day, WorkoutStopwatchState())
+    }
+
+    private fun stopwatchAccKey(week: Int, day: Int): String =
+        "workout_sw_acc_w${week}_d${day}"
+
+    private fun stopwatchLastKey(week: Int, day: Int): String =
+        "workout_sw_last_w${week}_d${day}"
+
+    private fun stopwatchFinKey(week: Int, day: Int): String =
+        "workout_sw_fin_w${week}_d${day}"
+
+    private fun legacyWorkoutStartKey(week: Int, day: Int): String =
         "workout_start_w${week}_d${day}"
 
     fun saveLastExportMillis(millis: Long) =

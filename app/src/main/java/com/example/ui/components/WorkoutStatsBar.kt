@@ -7,9 +7,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +47,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -51,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.WorkoutStopwatchState
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.IbmPlexMono
 import com.example.viewmodel.TimerState
@@ -80,12 +86,88 @@ private fun formatRestMinSec(seconds: Int): String {
     return String.format(Locale.US, "%d:%02d", m, s)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WorkoutStopwatchText(
+    stopwatch: WorkoutStopwatchState,
+    doneSets: Int,
+    onResetStopwatch: () -> Unit
+) {
+    val tokens = AppTheme.tokens
+    val haptics = LocalHapticFeedback.current
+    val effective = if (doneSets <= 0) WorkoutStopwatchState() else stopwatch
+
+    // Isolated 1Hz ticker: only this small composable recomposes every second.
+    var elapsedSeconds by remember(effective) {
+        mutableLongStateOf(effective.displayedMillis(System.currentTimeMillis()) / 1000L)
+    }
+    var idleStopped by remember(effective) {
+        mutableStateOf(effective.isIdleExpired(System.currentTimeMillis()))
+    }
+    LaunchedEffect(effective) {
+        if (!effective.isRunning) {
+            elapsedSeconds = effective.displayedMillis(System.currentTimeMillis()) / 1000L
+            idleStopped = false
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            val now = System.currentTimeMillis()
+            val displayedMs = effective.displayedMillis(now)
+            elapsedSeconds = displayedMs / 1000L
+            if (effective.isIdleExpired(now)) {
+                idleStopped = true
+                break
+            }
+            idleStopped = false
+            val nextTickMs = 1000L - (displayedMs % 1000L)
+            delay(nextTickMs + 15L)
+        }
+    }
+
+    val isActiveVisual = effective.isRunning && !idleStopped
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(controlShape9)
+            .combinedClickable(
+                onClick = {},
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onResetStopwatch()
+                },
+                onLongClickLabel = "Reset workout stopwatch"
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .testTag("workout_stopwatch_button")
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Timer,
+            contentDescription = "Workout elapsed time",
+            tint = if (isActiveVisual) tokens.accent else tokens.muted,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = formatElapsed(elapsedSeconds),
+            fontFamily = IbmPlexMono,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = tokens.fg,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.testTag("workout_stopwatch_text")
+        )
+    }
+}
+
 @Composable
 fun WorkoutStatsBar(
-    workoutStartMillis: Long,
+    stopwatch: WorkoutStopwatchState,
     doneSets: Int,
     totalSets: Int,
     timer: TimerState?,
+    onResetStopwatch: () -> Unit,
     onPauseTimer: () -> Unit,
     onResumeTimer: () -> Unit,
     onAdjustTimer: (Int) -> Unit,
@@ -93,30 +175,6 @@ fun WorkoutStatsBar(
     modifier: Modifier = Modifier
 ) {
     val tokens = AppTheme.tokens
-
-    // Stopwatch ticks locally inside this bar only; never recomposes WorkoutScreen.
-    var elapsedSeconds by remember(workoutStartMillis) {
-        mutableLongStateOf(
-            if (workoutStartMillis > 0L) {
-                ((System.currentTimeMillis() - workoutStartMillis) / 1000L).coerceAtLeast(0L)
-            } else {
-                0L
-            }
-        )
-    }
-    LaunchedEffect(workoutStartMillis) {
-        if (workoutStartMillis <= 0L) {
-            elapsedSeconds = 0L
-            return@LaunchedEffect
-        }
-        while (isActive) {
-            val now = System.currentTimeMillis()
-            val diffMs = (now - workoutStartMillis).coerceAtLeast(0L)
-            elapsedSeconds = diffMs / 1000L
-            val nextTickMs = 1000L - (diffMs % 1000L)
-            delay(nextTickMs + 15L)
-        }
-    }
 
     Column(
         modifier = modifier
@@ -129,31 +187,16 @@ fun WorkoutStatsBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
+                .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
         ) {
-            // Left: Workout stopwatch
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Timer,
-                    contentDescription = "Workout elapsed time",
-                    tint = if (workoutStartMillis > 0L) tokens.accent else tokens.muted,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = formatElapsed(elapsedSeconds),
-                    fontFamily = IbmPlexMono,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = tokens.fg,
-                    maxLines = 1,
-                    modifier = Modifier.testTag("workout_stopwatch_text")
-                )
-            }
+            // Left: Workout stopwatch (isolated 1Hz leaf composable; long-press resets to 0:00)
+            WorkoutStopwatchText(
+                stopwatch = stopwatch,
+                doneSets = doneSets,
+                onResetStopwatch = onResetStopwatch
+            )
 
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(8.dp))
 
             // Working sets done/total
             Row(

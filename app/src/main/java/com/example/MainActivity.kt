@@ -400,12 +400,13 @@ private fun WorkoutStatsBarSlot(
     totalSets: Int
 ) {
     val timer by viewModel.timerState.collectAsStateWithLifecycle()
-    val workoutStartMillis by viewModel.workoutStartMillis.collectAsStateWithLifecycle()
+    val stopwatch by viewModel.stopwatchState.collectAsStateWithLifecycle()
     WorkoutStatsBar(
-        workoutStartMillis = workoutStartMillis,
+        stopwatch = stopwatch,
         doneSets = doneSets,
         totalSets = totalSets,
         timer = timer,
+        onResetStopwatch = viewModel::resetWorkoutStopwatch,
         onPauseTimer = viewModel::pauseTimer,
         onResumeTimer = viewModel::resumeTimer,
         onAdjustTimer = viewModel::adjustTimer,

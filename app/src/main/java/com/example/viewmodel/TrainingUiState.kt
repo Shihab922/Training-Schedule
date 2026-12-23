@@ -154,6 +154,23 @@ data class TrainingUiState(
         }
     }
 
+    fun workingSetCounts(weekNum: Int = week, dayNum: Int = day): Pair<Int, Int> {
+        val program = effectiveProgram(dayNum, weekNum)
+        var total = 0
+        var done = 0
+        for (ex in program) {
+            if (ex.type == ExerciseType.LIFT) {
+                total += ex.sets
+                for (sIdx in 0 until ex.sets) {
+                    if (setRow(weekNum, dayNum, ex.name, sIdx).done) {
+                        done++
+                    }
+                }
+            }
+        }
+        return done to total
+    }
+
     fun previousData(exerciseName: String): PreviousLiftData? {
         for (w in (week - 1) downTo 1) {
             val rawMap = logs[w]?.get(day)?.get(exerciseName) ?: continue

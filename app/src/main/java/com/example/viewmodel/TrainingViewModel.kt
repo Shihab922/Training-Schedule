@@ -15,6 +15,7 @@ import com.example.data.SetLogEntity
 import com.example.data.TrainingDatabase
 import com.example.data.TrainingProgramData
 import com.example.data.TrainingRepository
+import com.example.data.WorkoutStopwatchState
 import com.example.util.SoundAndHaptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,11 +68,12 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     private val _lastExportMillis = MutableStateFlow(repository.loadLastExportMillis())
     val lastExportMillis: StateFlow<Long> = _lastExportMillis.asStateFlow()
 
-    private val _workoutStartMillis = MutableStateFlow(
-        repository.loadWorkoutStartMillis(_uiState.value.week, _uiState.value.day)
+    private val _stopwatchState = MutableStateFlow(
+        repository.loadWorkoutStopwatch(_uiState.value.week, _uiState.value.day)
     )
-    val workoutStartMillis: StateFlow<Long> = _workoutStartMillis.asStateFlow()
+    val stopwatchState: StateFlow<WorkoutStopwatchState> = _stopwatchState.asStateFlow()
 
+    private var logsLoaded = false
     private var timerJob: Job? = null
     private var toastJob: Job? = null
     private val pendingSetJobs = HashMap<String, Job>()
@@ -108,6 +110,25 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                     state
                 }
             }
+            logsLoaded = true
+            syncStopwatchForCurrentDay()
+        }
+    }
+
+    private fun syncStopwatchForCurrentDay(week: Int = _uiState.value.week, day: Int = _uiState.value.day) {
+        val loaded = repository.loadWorkoutStopwatch(week, day)
+        if (!logsLoaded) {
+            _stopwatchState.value = loaded
+            return
+        }
+        val (doneSets, _) = _uiState.value.workingSetCounts(week, day)
+        if (doneSets <= 0) {
+            if (loaded != WorkoutStopwatchState()) {
+                repository.clearWorkoutStopwatch(week, day)
+            }
+            _stopwatchState.value = WorkoutStopwatchState()
+        } else {
+            _stopwatchState.value = loaded
         }
     }
 
@@ -198,7 +219,6 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         repository.saveWeek(clamped)
         _activeWeightField.value = null
         val day = _uiState.value.day
-        _workoutStartMillis.value = repository.loadWorkoutStartMillis(clamped, day)
         _uiState.update { state ->
             state.copy(
                 week = clamped,
@@ -206,6 +226,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                 suggestions = state.computeSuggestions(weekNum = clamped, dayNum = day)
             )
         }
+        syncStopwatchForCurrentDay(clamped, day)
     }
 
     fun selectDay(day: Int) {
@@ -213,7 +234,6 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         repository.saveDay(clamped)
         _activeWeightField.value = null
         val week = _uiState.value.week
-        _workoutStartMillis.value = repository.loadWorkoutStartMillis(week, clamped)
         _uiState.update { state ->
             state.copy(
                 day = clamped,
@@ -222,6 +242,13 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                 suggestions = state.computeSuggestions(weekNum = week, dayNum = clamped)
             )
         }
+        syncStopwatchForCurrentDay(week, clamped)
+    }
+
+    fun resetWorkoutStopwatch() {
+        val state = _uiState.value
+        repository.clearWorkoutStopwatch(state.week, state.day)
+        _stopwatchState.value = WorkoutStopwatchState()
     }
 
     fun selectTab(tab: AppTab) {
@@ -434,13 +461,17 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         )
         viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
         if (!isWarmup) {
+            val (doneSets, totalSets) = _uiState.value.workingSetCounts(state.week, state.day)
+            val nextStopwatch = _stopwatchState.value.onWorkingSetToggled(
+                nowMillis = System.currentTimeMillis(),
+                doneSets = doneSets,
+                totalSets = totalSets
+            )
+            repository.saveWorkoutStopwatch(state.week, state.day, nextStopwatch)
+            _stopwatchState.value = nextStopwatch
+
             val rirKey = rirRowKey(state.week, state.day, exerciseName, setIndex)
             if (newDone) {
-                if (_workoutStartMillis.value <= 0L) {
-                    val now = System.currentTimeMillis()
-                    repository.saveWorkoutStartMillis(state.week, state.day, now)
-                    _workoutStartMillis.value = now
-                }
                 _uiState.update { it.copy(expandedRirKey = rirKey) }
                 startTimer(restSeconds, "Rest: $exerciseName")
             } else if (_uiState.value.expandedRirKey == rirKey) {
@@ -936,7 +967,6 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                 }
                 val snap = repository.loadPrefs()
                 _activeWeightField.value = null
-                _workoutStartMillis.value = repository.loadWorkoutStartMillis(snap.week, snap.day)
                 _uiState.update { state ->
                     state.copy(
                         week = snap.week,
@@ -959,6 +989,8 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         )
                     )
                 }
+                logsLoaded = true
+                syncStopwatchForCurrentDay(snap.week, snap.day)
                 withContext(Dispatchers.Main) { showToast("Backup restored") }
             } catch (_: Exception) {
                 withContext(Dispatchers.Main) { showToast("Invalid backup file") }

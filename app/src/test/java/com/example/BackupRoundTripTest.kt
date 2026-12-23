@@ -54,8 +54,8 @@ class BackupRoundTripTest {
     @Test
     fun exportClearImport_restoresAllTablesAndPrefsWithoutTimer() = runBlocking {
         val setLogs = listOf(
-            SetLogEntity(week = 2, day = 3, exerciseName = "Bench Press", setIndex = 0, weight = "80", reps = "8", done = true),
-            SetLogEntity(week = 2, day = 3, exerciseName = "Bench Press", setIndex = 1, weight = "82.5", reps = "6", done = false)
+            SetLogEntity(week = 2, day = 3, exerciseName = "Bench Press", setIndex = 0, weight = "80", reps = "8", done = true, rir = "2"),
+            SetLogEntity(week = 2, day = 3, exerciseName = "Bench Press", setIndex = 1, weight = "82.5", reps = "6", done = false, rir = "")
         )
         val customExercises = listOf(
             CustomExerciseEntity(day = 3, orderIndex = 0, type = "lift", name = "Incline Press", sets = 4, reps = "8-10", rest = 120, mins = 0, note = "Pause"),
@@ -88,6 +88,7 @@ class BackupRoundTripTest {
         prefs.saveTab(AppTab.PROGRESS)
         prefs.saveTheme(isDark = false)
         prefs.saveAccent("blue")
+        prefs.saveBackground("navy")
         prefs.saveMuted(true)
         prefs.saveChartEx("Bench Press")
         prefs.saveProfile(profile)
@@ -127,6 +128,7 @@ class BackupRoundTripTest {
         assertEquals(AppTab.PROGRESS, restoredPrefs.tab)
         assertFalse(restoredPrefs.isDark)
         assertEquals("blue", restoredPrefs.accentKey)
+        assertEquals("navy", restoredPrefs.backgroundKey)
         assertTrue(restoredPrefs.muted)
         assertEquals("Bench Press", restoredPrefs.chartEx)
         assertEquals(profile, restoredPrefs.profile)
@@ -179,9 +181,11 @@ class BackupRoundTripTest {
         assertEquals("Deadlift", logs[0].exerciseName)
         assertEquals("", logs[0].weight)
         assertFalse(logs[0].done)
+        assertEquals("", logs[0].rir)
 
         val snap = prefs.load()
         assertEquals("purple", snap.accentKey)
+        assertEquals("default", snap.backgroundKey)
         assertEquals(1, snap.week)
         assertEquals(3, snap.day)
         assertEquals("26", snap.profile.age)

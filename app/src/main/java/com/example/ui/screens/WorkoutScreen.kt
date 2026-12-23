@@ -41,10 +41,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -61,24 +62,32 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ExerciseDef
 import com.example.data.ExerciseType
+import com.example.data.ProgressionEngine
 import com.example.data.TrainingProgramData
 import com.example.ui.theme.AppTheme
+import com.example.ui.theme.GlassCardShape
+import com.example.ui.theme.GlassChipShape
+import com.example.ui.theme.GlassInputShape
 import com.example.ui.theme.IbmPlexMono
 import com.example.ui.theme.PlusJakartaSans
+import com.example.ui.theme.glassCard
 import com.example.viewmodel.ActiveWeightField
 import com.example.viewmodel.ExerciseCardModel
 import com.example.viewmodel.SetRowState
+import com.example.viewmodel.WarmupRowModel
 import com.example.viewmodel.WorkoutSummaryModel
 import java.text.NumberFormat
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val quickRestSeconds = listOf(30, 60, 90, 120, 180)
-private val cardShape14 = RoundedCornerShape(14.dp)
+private val shape12 = RoundedCornerShape(12.dp)
 private val shape11 = RoundedCornerShape(11.dp)
 private val shape10 = RoundedCornerShape(10.dp)
 private val shape9 = RoundedCornerShape(9.dp)
@@ -103,10 +112,12 @@ fun WorkoutScreen(
     onToggleFold: (String) -> Unit,
     onCopyPrevious: (ExerciseDef) -> Unit,
     onFillDown: (ExerciseDef) -> Unit,
+    onApplySuggestion: (ExerciseDef, String) -> Unit = { _, _ -> },
     onWeightFocus: (ActiveWeightField?) -> Unit,
     onWeightChange: (String, Int, String) -> Unit,
     onRepsChange: (String, Int, String) -> Unit,
     onToggleDone: (String, Int, Int) -> Unit,
+    onRirSelect: (String, Int, String) -> Unit = { _, _, _ -> },
     onUpdateCustom: (Int, ExerciseDef) -> Unit,
     onMoveCustomUp: (Int) -> Unit,
     onMoveCustomDown: (Int) -> Unit,
@@ -121,7 +132,7 @@ fun WorkoutScreen(
 
     LazyColumn(
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
@@ -204,10 +215,12 @@ fun WorkoutScreen(
                             },
                             onCopyPrevious = { onCopyPrevious(model.exercise) },
                             onFillDown = { onFillDown(model.exercise) },
+                            onApplySuggestion = { wt -> onApplySuggestion(model.exercise, wt) },
                             onWeightFocus = onWeightFocus,
                             onWeightChange = { s, v -> onWeightChange(model.exercise.name, s, v) },
                             onRepsChange = { s, v -> onRepsChange(model.exercise.name, s, v) },
-                            onToggleDone = { s -> onToggleDone(model.exercise.name, s, model.exercise.rest) }
+                            onToggleDone = { s -> onToggleDone(model.exercise.name, s, model.exercise.rest) },
+                            onRirSelect = { s, r -> onRirSelect(model.exercise.name, s, r) }
                         )
                     }
                 }
@@ -232,9 +245,7 @@ private fun WorkoutSummaryCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(cardShape14)
-            .background(tokens.surface)
-            .border(1.dp, tokens.line, cardShape14)
+            .glassCard(tokens)
             .padding(14.dp)
     ) {
         Row(
@@ -261,9 +272,9 @@ private fun WorkoutSummaryCard(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .clip(shape9)
-                    .background(tokens.surface2)
-                    .border(1.dp, tokens.line, shape9)
+                    .clip(GlassChipShape)
+                    .background(tokens.chipBg)
+                    .border(1.dp, tokens.cardBorder, GlassChipShape)
                     .clickable { onToggleEdit() }
                     .padding(horizontal = 12.dp, vertical = 7.dp)
                     .testTag("edit_plan_button")
@@ -279,7 +290,7 @@ private fun WorkoutSummaryCard(
 
         if (summary.totalSets > 0) {
             Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = tokens.line, thickness = 1.dp)
+            HorizontalDivider(color = tokens.cardBorder, thickness = 1.dp)
             Spacer(Modifier.height(10.dp))
 
             Row(
@@ -292,7 +303,7 @@ private fun WorkoutSummaryCard(
             }
 
             Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = tokens.line, thickness = 1.dp)
+            HorizontalDivider(color = tokens.cardBorder, thickness = 1.dp)
             Spacer(Modifier.height(10.dp))
 
             Row(
@@ -372,9 +383,9 @@ private fun QuickRestRow(onQuickRest: (Int) -> Unit) {
                 modifier = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
-                    .clip(shape10)
-                    .background(tokens.surface)
-                    .border(1.dp, tokens.line, shape10)
+                    .clip(GlassChipShape)
+                    .background(tokens.cardBg)
+                    .border(1.dp, tokens.cardBorder, GlassChipShape)
                     .clickable { onQuickRest(sec) }
                     .padding(vertical = 10.dp)
                     .testTag("quick_rest_$sec")
@@ -398,10 +409,8 @@ private fun ActiveRecoveryCard() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(cardShape14)
-            .background(tokens.surface)
-            .border(1.dp, tokens.line, cardShape14)
-            .padding(16.dp)
+            .glassCard(tokens)
+            .padding(14.dp)
     ) {
         Text(
             text = "Active Recovery Checklist",
@@ -464,10 +473,8 @@ private fun CardioCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(cardShape14)
-            .background(tokens.surface)
-            .border(1.dp, tokens.line, cardShape14)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .glassCard(tokens)
+            .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -485,8 +492,8 @@ private fun CardioCard(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(shape7)
-                    .background(tokens.surface2)
+                    .clip(GlassChipShape)
+                    .background(tokens.chipBg)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Text(
@@ -524,22 +531,29 @@ private fun ExerciseCard(
     onOpenForm: () -> Unit,
     onCopyPrevious: () -> Unit,
     onFillDown: () -> Unit,
+    onApplySuggestion: (String) -> Unit,
     onWeightFocus: (ActiveWeightField?) -> Unit,
     onWeightChange: (Int, String) -> Unit,
     onRepsChange: (Int, String) -> Unit,
-    onToggleDone: (Int) -> Unit
+    onToggleDone: (Int) -> Unit,
+    onRirSelect: (Int, String) -> Unit
 ) {
     val tokens = AppTheme.tokens
     val exercise = model.exercise
     val muscle = remember(exercise.name) { TrainingProgramData.muscleCues[exercise.name] }
-    val cardBorder = if (model.isAllDone) tokens.accent.copy(alpha = 0.45f) else tokens.line
+    val muscleLabel = remember(muscle) {
+        muscle?.muscle
+            ?.substringBefore('(')
+            ?.trim()
+            ?.uppercase(Locale.US)
+            ?.takeIf { it.isNotEmpty() }
+    }
+    val cardBorder = if (model.isAllDone) tokens.accent.copy(alpha = 0.45f) else tokens.cardBorder
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(cardShape14)
-            .background(tokens.surface)
-            .border(1.dp, cardBorder, cardShape14)
+            .glassCard(tokens = tokens, borderColor = cardBorder, shape = GlassCardShape)
             .animateContentSize(animationSpec = tween(durationMillis = 150))
     ) {
         Row(
@@ -548,39 +562,27 @@ private fun ExerciseCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (model.isAllDone) Modifier.clickable { onToggleFold() } else Modifier)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(14.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(if (model.isAllDone) tokens.accent else tokens.surface)
-                        .border(
-                            width = 1.5.dp,
-                            color = if (model.isAllDone) tokens.accent else tokens.line,
-                            shape = CircleShape
-                        )
-                ) {
+            Column(modifier = Modifier.weight(1f)) {
+                if (muscleLabel != null) {
                     Text(
-                        text = "${model.orderNumber}",
-                        fontFamily = IbmPlexMono,
+                        text = muscleLabel,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = if (model.isAllDone) tokens.accentFg else tokens.muted
+                        letterSpacing = 0.8.sp,
+                        color = tokens.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
                 }
                 Text(
                     text = exercise.name,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = tokens.fg,
-                    lineHeight = 19.sp
+                    lineHeight = 21.sp
                 )
             }
 
@@ -592,8 +594,8 @@ private fun ExerciseCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(shape7)
-                        .background(tokens.surface2)
+                        .clip(GlassChipShape)
+                        .background(tokens.chipBg)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -610,8 +612,8 @@ private fun ExerciseCard(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(shape8)
-                            .background(tokens.surface2)
-                            .border(1.dp, tokens.line, shape8)
+                            .background(tokens.chipBg)
+                            .border(1.dp, tokens.cardBorder, shape8)
                             .clickable { onToggleFold() }
                             .padding(6.dp)
                     ) {
@@ -627,11 +629,11 @@ private fun ExerciseCard(
         }
 
         if (!model.isFolded) {
-            HorizontalDivider(color = tokens.line, thickness = 1.dp)
+            HorizontalDivider(color = tokens.cardBorder, thickness = 1.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(vertical = 14.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -639,6 +641,7 @@ private fun ExerciseCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp)
                 ) {
                     ActionPill(label = "Rest ${exercise.rest}s", onClick = null)
                     ActionPill(label = "Form", onClick = onOpenForm)
@@ -649,6 +652,17 @@ private fun ExerciseCard(
                             fg = tokens.rest,
                             borderColor = tokens.rest.copy(alpha = 0.3f),
                             onClick = onCopyPrevious
+                        )
+                    }
+                    if (model.suggestion != null) {
+                        val s = model.suggestion
+                        ActionPill(
+                            label = s.text,
+                            bg = if (s.isHold) tokens.chipBg else tokens.accentSoft,
+                            fg = if (s.isHold) tokens.muted else tokens.accent,
+                            borderColor = if (s.isHold) tokens.cardBorder else tokens.accent.copy(alpha = 0.35f),
+                            onClick = s.weightText?.let { wt -> { onApplySuggestion(wt) } },
+                            modifier = Modifier.testTag("suggestion_chip")
                         )
                     }
                     if (!model.firstSetWeight.isNullOrBlank()) {
@@ -667,8 +681,9 @@ private fun ExerciseCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shape8)
-                            .background(tokens.accentSoft)
+                            .padding(horizontal = 14.dp)
+                            .clip(GlassChipShape)
+                            .background(tokens.chipBg)
                             .padding(horizontal = 10.dp, vertical = 7.dp)
                     ) {
                         Text(
@@ -691,8 +706,9 @@ private fun ExerciseCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shape8)
-                            .background(tokens.surface2)
+                            .padding(horizontal = 14.dp)
+                            .clip(GlassChipShape)
+                            .background(tokens.chipBg)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -705,63 +721,137 @@ private fun ExerciseCard(
 
                 Spacer(Modifier.height(10.dp))
 
+                if (model.warmupRows.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tokens.accent.copy(alpha = 0.14f))
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .testTag("warmup_band")
+                    ) {
+                        Text(
+                            text = "WARMUP",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = tokens.accent
+                        )
+                        Text(
+                            text = model.warmupRows.joinToString(" / ") { it.repsPlaceholder } + " reps",
+                            fontFamily = IbmPlexMono,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.accent
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                    ) {
+                        model.warmupRows.forEachIndexed { wIdx, wModel ->
+                            WarmupSetRow(
+                                warmupNumber = wIdx + 1,
+                                model = wModel,
+                                onWeightFocusChanged = { focused ->
+                                    if (focused) {
+                                        onWeightFocus(ActiveWeightField(exercise.name, wModel.setIndex))
+                                    }
+                                },
+                                onWeightChange = { onWeightChange(wModel.setIndex, it) },
+                                onRepsChange = { onRepsChange(wModel.setIndex, it) },
+                                onToggleDone = { onToggleDone(wModel.setIndex) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "WORKING SETS",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = tokens.muted,
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+
                 // Grid header
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "SET",
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
                         color = tokens.muted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.width(34.dp)
+                        modifier = Modifier.width(30.dp)
                     )
                     Text(
                         text = "WEIGHT (KG)",
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
                         color = tokens.muted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.82f)
                     )
                     Text(
                         text = "REPS",
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
                         color = tokens.muted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.18f)
                     )
-                    Text(
-                        text = "DONE",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.muted,
-                        textAlign = TextAlign.Center,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier.width(48.dp)
-                    )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Done column",
+                            tint = tokens.muted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(4.dp))
 
-                model.rows.forEachIndexed { sIdx, row ->
-                    SetInputRow(
-                        setNumber = sIdx + 1,
-                        repsHint = exercise.reps,
-                        row = row,
-                        isNext = model.nextSetIndex == sIdx,
-                        onWeightFocusChanged = { focused ->
-                            if (focused) {
-                                onWeightFocus(ActiveWeightField(exercise.name, sIdx))
-                            }
-                        },
-                        onWeightChange = { onWeightChange(sIdx, it) },
-                        onRepsChange = { onRepsChange(sIdx, it) },
-                        onToggleDone = { onToggleDone(sIdx) }
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                ) {
+                    model.rows.forEachIndexed { sIdx, row ->
+                        SetInputRow(
+                            setNumber = sIdx + 1,
+                            repsHint = exercise.reps,
+                            row = row,
+                            isNext = model.nextSetIndex == sIdx,
+                            showRirRow = row.done && model.expandedRirSetIndex == sIdx,
+                            onWeightFocusChanged = { focused ->
+                                if (focused) {
+                                    onWeightFocus(ActiveWeightField(exercise.name, sIdx))
+                                }
+                            },
+                            onWeightChange = { onWeightChange(sIdx, it) },
+                            onRepsChange = { onRepsChange(sIdx, it) },
+                            onToggleDone = { onToggleDone(sIdx) },
+                            onRirSelect = { rir -> onRirSelect(sIdx, rir) }
+                        )
+                    }
                 }
             }
         }
@@ -774,20 +864,21 @@ private fun ActionPill(
     bg: Color? = null,
     fg: Color? = null,
     borderColor: Color? = null,
-    onClick: (() -> Unit)?
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier
 ) {
     val tokens = AppTheme.tokens
-    val resolvedBg = bg ?: tokens.surface2
+    val resolvedBg = bg ?: tokens.chipBg
     val resolvedFg = fg ?: tokens.fg
-    val resolvedBorder = borderColor ?: tokens.line
+    val resolvedBorder = borderColor ?: tokens.cardBorder
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)
-            .clip(CircleShape)
+            .clip(GlassChipShape)
             .background(resolvedBg)
-            .border(1.dp, resolvedBorder, CircleShape)
+            .border(1.dp, resolvedBorder, GlassChipShape)
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
@@ -801,110 +892,318 @@ private fun ActionPill(
     }
 }
 
+private fun stepRepsValue(current: String, repsHint: String, delta: Int): String {
+    val base = current.trim().toIntOrNull()
+        ?: repsHint.trim().takeWhile { it.isDigit() }.toIntOrNull()
+        ?: 0
+    return (base + delta).coerceAtLeast(0).toString()
+}
+
+private val rirOptions = listOf("0" to "RIR 0", "1" to "1", "2" to "2", "3+" to "3+")
+
 @Composable
-private fun SetInputRow(
-    setNumber: Int,
-    repsHint: String,
-    row: SetRowState,
-    isNext: Boolean,
+private fun WarmupSetRow(
+    warmupNumber: Int,
+    model: WarmupRowModel,
     onWeightFocusChanged: (Boolean) -> Unit,
     onWeightChange: (String) -> Unit,
     onRepsChange: (String) -> Unit,
     onToggleDone: () -> Unit
 ) {
     val tokens = AppTheme.tokens
-    val rowModifier = if (isNext) {
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tokens.accentSoft)
-            .border(1.dp, tokens.accent.copy(alpha = 0.38f), RoundedCornerShape(12.dp))
-            .padding(4.dp)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp)
-    }
-
+    val row = model.row
+    val rowBg = if (row.done) tokens.accent.copy(alpha = 0.04f) else tokens.accent.copy(alpha = 0.08f)
+    val badgeBg = if (row.done) tokens.accent.copy(alpha = 0.09f) else tokens.accent.copy(alpha = 0.14f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = rowModifier
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(shape12)
+            .background(rowBg)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .testTag("warmup_row_$warmupNumber")
     ) {
-        // Set badge
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .width(34.dp)
+                .width(30.dp)
                 .height(44.dp)
                 .clip(shape10)
-                .background(if (row.done) tokens.accentSoft else tokens.surface2)
+                .background(badgeBg)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "$setNumber",
-                    fontFamily = IbmPlexMono,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.5.sp,
-                    color = if (row.done) tokens.accent else tokens.muted
-                )
-                if (isNext) {
-                    Text(
-                        text = "NEXT",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = tokens.accent,
-                        letterSpacing = 0.4.sp
-                    )
-                }
-            }
+            Text(
+                text = "W$warmupNumber",
+                fontFamily = IbmPlexMono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                color = if (row.done) tokens.muted else tokens.accent
+            )
         }
-
-        // Weight input (lightweight Box, zero nested Surface overhead)
         SetNumberField(
             value = row.weight,
-            placeholder = "kg",
+            placeholder = model.weightPlaceholder,
             dimmed = row.done,
             keyboardType = KeyboardType.Decimal,
             onValueChange = onWeightChange,
             modifier = Modifier
-                .weight(1f)
+                .weight(0.82f)
                 .onFocusChanged { onWeightFocusChanged(it.isFocused) }
         )
-
-        // Reps input
         SetNumberField(
             value = row.reps,
-            placeholder = repsHint,
+            placeholder = model.repsPlaceholder,
             dimmed = row.done,
             keyboardType = KeyboardType.Number,
             onValueChange = onRepsChange,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1.18f)
         )
-
-        // Done check button (48dp touch target)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(48.dp)
-                .clip(shape11)
-                .background(if (row.done) tokens.accent else tokens.bg)
-                .border(
-                    width = 1.5.dp,
-                    color = if (row.done) tokens.accent else tokens.line,
-                    shape = shape11
-                )
+                .clip(shape10)
                 .clickable { onToggleDone() }
                 .semantics { selected = row.done }
+                .testTag("warmup_done_$warmupNumber")
         ) {
-            if (row.done) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = "Set $setNumber completed",
-                    tint = tokens.accentFg,
-                    modifier = Modifier.size(20.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(shape8)
+                    .background(if (row.done) tokens.accent else Color.Transparent)
+                    .border(
+                        width = 2.dp,
+                        color = tokens.accent,
+                        shape = shape8
+                    )
+            ) {
+                if (row.done) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Warmup $warmupNumber completed",
+                        tint = tokens.accentFg,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetInputRow(
+    setNumber: Int,
+    repsHint: String,
+    row: SetRowState,
+    isNext: Boolean,
+    showRirRow: Boolean,
+    onWeightFocusChanged: (Boolean) -> Unit,
+    onWeightChange: (String) -> Unit,
+    onRepsChange: (String) -> Unit,
+    onToggleDone: () -> Unit,
+    onRirSelect: (String) -> Unit
+) {
+    val tokens = AppTheme.tokens
+    val rowBg = when {
+        isNext -> tokens.accent.copy(alpha = 0.12f)
+        row.done -> tokens.chipBg.copy(alpha = tokens.chipBg.alpha * 0.5f)
+        else -> Color.Transparent
+    }
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 6.dp)
+        .clip(shape12)
+        .background(rowBg)
+        .then(
+            if (isNext) Modifier.border(1.dp, tokens.accent.copy(alpha = 0.35f), shape12)
+            else Modifier
+        )
+        .padding(horizontal = 4.dp, vertical = 4.dp)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = rowModifier
+        ) {
+            // Set badge
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(30.dp)
+                    .height(44.dp)
+                    .clip(shape10)
+                    .background(
+                        when {
+                            row.done -> tokens.accent.copy(alpha = 0.08f)
+                            isNext -> tokens.accent.copy(alpha = 0.14f)
+                            else -> tokens.chipBg
+                        }
+                    )
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "$setNumber",
+                        fontFamily = IbmPlexMono,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = if (isNext) tokens.accent else tokens.muted
+                    )
+                    if (isNext) {
+                        Text(
+                            text = "NEXT",
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = tokens.accent,
+                            letterSpacing = 0.3.sp
+                        )
+                    }
+                }
+            }
+
+            // Weight input
+            SetNumberField(
+                value = row.weight,
+                placeholder = "kg",
+                dimmed = row.done,
+                keyboardType = KeyboardType.Decimal,
+                onValueChange = onWeightChange,
+                modifier = Modifier
+                    .weight(0.82f)
+                    .onFocusChanged { onWeightFocusChanged(it.isFocused) }
+            )
+
+            // Reps input (with -/+ stepper on the NEXT row)
+            if (isNext) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1.18f)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(30.dp)
+                            .height(44.dp)
+                            .clip(GlassInputShape)
+                            .background(tokens.inputBg)
+                            .clickable { onRepsChange(stepRepsValue(row.reps, repsHint, -1)) }
+                            .testTag("reps_minus_button_$setNumber")
+                    ) {
+                        Text(
+                            text = "\u2212",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.fg
+                        )
+                    }
+                    SetNumberField(
+                        value = row.reps,
+                        placeholder = repsHint,
+                        dimmed = false,
+                        keyboardType = KeyboardType.Number,
+                        onValueChange = onRepsChange,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(30.dp)
+                            .height(44.dp)
+                            .clip(GlassInputShape)
+                            .background(tokens.inputBg)
+                            .clickable { onRepsChange(stepRepsValue(row.reps, repsHint, 1)) }
+                            .testTag("reps_plus_button_$setNumber")
+                    ) {
+                        Text(
+                            text = "+",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.fg
+                        )
+                    }
+                }
+            } else {
+                SetNumberField(
+                    value = row.reps,
+                    placeholder = repsHint,
+                    dimmed = row.done,
+                    keyboardType = KeyboardType.Number,
+                    onValueChange = onRepsChange,
+                    modifier = Modifier.weight(1.18f)
                 )
+            }
+
+            // Done checkbox: 28dp rounded square with 2dp border inside 48dp touch target
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(shape10)
+                    .clickable { onToggleDone() }
+                    .semantics { selected = row.done }
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(shape8)
+                        .background(if (row.done) tokens.accent else Color.Transparent)
+                        .border(
+                            width = 2.dp,
+                            color = if (row.done) tokens.accent else tokens.cardBorder,
+                            shape = shape8
+                        )
+                ) {
+                    if (row.done) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Set $setNumber completed",
+                            tint = tokens.accentFg,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showRirRow) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, end = 6.dp)
+                    .testTag("rir_row_$setNumber")
+            ) {
+                rirOptions.forEach { (value, label) ->
+                    val selectedRir = row.rir == value
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(GlassChipShape)
+                            .background(if (selectedRir) tokens.accentSoft else tokens.chipBg)
+                            .border(
+                                width = 1.dp,
+                                color = if (selectedRir) tokens.accent else tokens.cardBorder,
+                                shape = GlassChipShape
+                            )
+                            .clickable { onRirSelect(value) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .testTag("rir_chip_${setNumber}_$value")
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selectedRir) tokens.accent else tokens.muted
+                        )
+                    }
+                }
             }
         }
     }
@@ -920,20 +1219,25 @@ private fun SetNumberField(
     modifier: Modifier = Modifier
 ) {
     val tokens = AppTheme.tokens
+    var isFocused by remember { mutableStateOf(false) }
+    val fieldBg = if (dimmed) tokens.inputBg.copy(alpha = tokens.inputBg.alpha * 0.55f) else tokens.inputBg
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(44.dp)
-            .alpha(if (dimmed) 0.6f else 1f)
-            .clip(shape11)
-            .background(tokens.bg)
-            .border(1.dp, tokens.line, shape11)
+            .clip(GlassInputShape)
+            .background(fieldBg)
+            .then(
+                if (isFocused) Modifier.border(1.5.dp, tokens.accent, GlassInputShape)
+                else Modifier
+            )
     ) {
         if (value.isEmpty()) {
             Text(
                 text = placeholder,
                 fontSize = 12.sp,
-                color = tokens.muted.copy(alpha = 0.5f),
+                color = tokens.muted,
                 textAlign = TextAlign.Center
             )
         }
@@ -952,6 +1256,7 @@ private fun SetNumberField(
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             modifier = Modifier
                 .fillMaxWidth()
+                .onFocusChanged { isFocused = it.isFocused }
                 .padding(horizontal = 6.dp)
         )
     }

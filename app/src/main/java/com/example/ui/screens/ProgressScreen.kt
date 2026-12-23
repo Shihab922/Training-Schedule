@@ -38,7 +38,10 @@ import androidx.compose.ui.unit.sp
 import com.example.data.WeightEntryEntity
 import com.example.ui.components.AreaLineChart
 import com.example.ui.theme.AppTheme
+import com.example.ui.theme.GlassChipShape
+import com.example.ui.theme.GlassInputShape
 import com.example.ui.theme.IbmPlexMono
+import com.example.ui.theme.glassCard
 import com.example.viewmodel.ChartPoint
 import java.util.Locale
 
@@ -66,37 +69,34 @@ fun ProgressScreen(
     ) {
         item(key = "prog_header", contentType = "header") {
             Spacer(Modifier.height(2.dp))
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Progress & Analytics",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = tokens.fg
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Your strength and bodyweight trends",
-                        fontSize = 12.sp,
-                        color = tokens.muted
-                    )
-                }
+                Text(
+                    text = "Progress & Analytics",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = tokens.fg
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Your strength and bodyweight trends",
+                    fontSize = 12.sp,
+                    color = tokens.muted
+                )
             }
         }
 
         item(key = "strength_card", contentType = "chart_card") {
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -110,8 +110,8 @@ fun ProgressScreen(
                         )
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(tokens.surface2)
+                                .clip(GlassChipShape)
+                                .background(tokens.chipBg)
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
@@ -146,19 +146,21 @@ fun ProgressScreen(
                         }
                     } else {
                         Box {
-                            Surface(
-                                color = tokens.bg,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, tokens.line),
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(44.dp)
+                                    .clip(GlassInputShape)
+                                    .background(tokens.inputBg)
                                     .clickable { menuExpanded = true }
+                                    .padding(horizontal = 12.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.Center)
                                 ) {
                                     Text(
                                         text = selectedEx,
@@ -207,18 +209,16 @@ fun ProgressScreen(
                             unit = "kg"
                         )
                     }
-                }
             }
         }
 
         item(key = "bodyweight_trend_card", contentType = "chart_card") {
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -233,8 +233,8 @@ fun ProgressScreen(
                         if (latestW != null) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(tokens.surface2)
+                                    .clip(GlassChipShape)
+                                    .background(tokens.chipBg)
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(
@@ -301,7 +301,6 @@ fun ProgressScreen(
                             color = tokens.muted
                         )
                     }
-                }
             }
         }
     }
@@ -317,8 +316,8 @@ private fun InsightTile(
     val tokens = AppTheme.tokens
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(tokens.surface2)
+            .clip(GlassChipShape)
+            .background(tokens.chipBg)
             .padding(horizontal = 8.dp, vertical = 9.dp)
     ) {
         Column {

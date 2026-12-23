@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Training Schedule</string>
+    <string name="app_name">Aurum</string>
     <string name="tab_workout">Workout</string>
     <string name="tab_targets">Targets</string>
     <string name="tab_progress">Progress</string>

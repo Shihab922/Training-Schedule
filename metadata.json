@@ -1,5 +1,5 @@
 {
-  "name": "Training Schedule",
+  "name": "Aurum",
   "description": "16-week Push/Pull/Legs workout tracker with rest timer, nutrition targets, progress charts, and body measurements.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

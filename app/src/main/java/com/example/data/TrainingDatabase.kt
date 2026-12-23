@@ -7,6 +7,8 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Immutable
 @Entity(
@@ -20,7 +22,8 @@ data class SetLogEntity(
     val setIndex: Int,
     val weight: String = "",
     val reps: String = "",
-    val done: Boolean = false
+    val done: Boolean = false,
+    val rir: String = ""
 )
 
 @Immutable
@@ -66,7 +69,7 @@ data class BenchmarkEntity(
         WeightEntryEntity::class,
         BenchmarkEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class TrainingDatabase : RoomDatabase() {
@@ -76,13 +79,22 @@ abstract class TrainingDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: TrainingDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE set_logs ADD COLUMN rir TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): TrainingDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     TrainingDatabase::class.java,
                     "training_schedule.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

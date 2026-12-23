@@ -32,8 +32,10 @@ import androidx.compose.ui.unit.sp
 import com.example.data.ExerciseDef
 import com.example.data.ExerciseType
 import com.example.ui.theme.AppTheme
+import com.example.ui.theme.GlassInputShape
 import com.example.ui.theme.IbmPlexMono
 import com.example.ui.theme.PlusJakartaSans
+import com.example.ui.theme.glassCard
 
 @Composable
 fun WorkoutEditPlanCard(
@@ -51,13 +53,12 @@ fun WorkoutEditPlanCard(
 ) {
     val tokens = AppTheme.tokens
 
-    Surface(
-        color = tokens.surface,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, tokens.line),
-        modifier = modifier.fillMaxWidth()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .glassCard(tokens)
+            .padding(14.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -195,7 +196,6 @@ fun WorkoutEditPlanCard(
                     modifier = Modifier.testTag("add_cardio_button")
                 )
             }
-        }
     }
 }
 
@@ -220,40 +220,36 @@ private fun EditInputField(
                 modifier = Modifier.padding(bottom = 2.dp, start = 2.dp)
             )
         }
-        Surface(
-            color = tokens.bg,
-            shape = RoundedCornerShape(9.dp),
-            border = BorderStroke(1.dp, tokens.line),
+        Box(
+            contentAlignment = Alignment.CenterStart,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(40.dp)
+                .clip(GlassInputShape)
+                .background(tokens.inputBg)
+                .padding(horizontal = 10.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = Modifier.padding(horizontal = 10.dp)
-            ) {
-                if (value.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        fontSize = 13.sp,
-                        color = tokens.muted.copy(alpha = 0.55f)
-                    )
-                }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        fontFamily = if (keyboardType == KeyboardType.Number) IbmPlexMono else PlusJakartaSans,
-                        fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 14.sp,
-                        color = tokens.fg
-                    ),
-                    cursorBrush = SolidColor(tokens.accent),
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    modifier = Modifier.fillMaxWidth()
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    fontSize = 13.sp,
+                    color = tokens.muted
                 )
             }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    fontFamily = if (keyboardType == KeyboardType.Number) IbmPlexMono else PlusJakartaSans,
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 14.sp,
+                    color = tokens.fg
+                ),
+                cursorBrush = SolidColor(tokens.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

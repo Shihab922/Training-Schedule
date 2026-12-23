@@ -18,22 +18,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -51,6 +60,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,8 +69,13 @@ import com.example.data.BenchmarkEntity
 import com.example.data.WeightEntryEntity
 import com.example.ui.theme.AccentPresets
 import com.example.ui.theme.AppTheme
+import com.example.ui.theme.BackgroundPresets
+import com.example.ui.theme.GlassChipShape
+import com.example.ui.theme.GlassInputShape
 import com.example.ui.theme.IbmPlexMono
 import com.example.ui.theme.accentPresetOf
+import com.example.ui.theme.backgroundPresetOf
+import com.example.ui.theme.glassCard
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -76,17 +92,32 @@ private fun todayIsoDate(): String {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class ColorSheetType { ACCENT, BACKGROUND }
+
+private data class ColorSwatchOption(
+    val key: String,
+    val label: String,
+    val color: Color,
+    val checkTint: Color
+)
+
+private val ColorSheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun BodyScreen(
     isDark: Boolean,
     accentKey: String,
+    backgroundKey: String = "default",
     muted: Boolean,
+    warmupsEnabled: Boolean = true,
     weights: List<WeightEntryEntity>,
     benchmarks: List<BenchmarkEntity>,
     onToggleTheme: () -> Unit,
     onToggleSound: () -> Unit,
+    onToggleWarmups: () -> Unit = {},
     onSelectAccent: (String) -> Unit,
+    onSelectBackground: (String) -> Unit = {},
     onSaveWeight: (String, String) -> Unit,
     onDeleteWeight: (Long) -> Unit,
     onSaveBenchmark: (String, String, String, String, String) -> Unit,
@@ -108,6 +139,7 @@ fun BodyScreen(
     var benchPushUps by remember { mutableStateOf("") }
     var benchPlank by remember { mutableStateOf("") }
     var showRestoreDialog by remember { mutableStateOf(false) }
+    var openColorSheet by remember { mutableStateOf<ColorSheetType?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -150,37 +182,34 @@ fun BodyScreen(
     ) {
         item(key = "body_header", contentType = "header") {
             Spacer(Modifier.height(2.dp))
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Body & Settings",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = tokens.fg
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Weigh-ins and Measurements",
-                        fontSize = 12.sp,
-                        color = tokens.muted
-                    )
-                }
+                Text(
+                    text = "Body & Settings",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = tokens.fg
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Weigh-ins and Measurements",
+                    fontSize = 12.sp,
+                    color = tokens.muted
+                )
             }
         }
 
         item(key = "settings_card", contentType = "settings") {
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
                     Text(
                         text = "App Settings",
                         fontSize = 15.sp,
@@ -284,141 +313,154 @@ fun BodyScreen(
 
                     HorizontalDivider(color = tokens.line, thickness = 1.dp)
 
-                    // Accent swatches
-                    Column(modifier = Modifier.padding(top = 10.dp)) {
-                        Text(
-                            text = "Accent color",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.fg
-                        )
-                        Text(
-                            text = accentPresetOf(accentKey).label,
-                            fontSize = 11.sp,
-                            color = tokens.muted
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                    // Warmup sets toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Warmup sets",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.fg
+                            )
+                            Text(
+                                text = "Show 2 warmup rows for the first two lifts",
+                                fontSize = 11.sp,
+                                color = tokens.muted
+                            )
+                        }
+                        Surface(
+                            color = if (warmupsEnabled) tokens.accentSoft else tokens.surface2,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (warmupsEnabled) tokens.accent else tokens.line),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onToggleWarmups() }
+                                .testTag("warmup_toggle_button")
                         ) {
-                            AccentPresets.forEach { preset ->
-                                val swatchColor = if (isDark) preset.darkAccent else preset.lightAccent
-                                val isSelected = accentKey == preset.key
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onSelectAccent(preset.key) }
-                                        .semantics {
-                                            selected = isSelected
-                                            contentDescription = preset.label
-                                        }
-                                        .testTag("accent_swatch_${preset.key}")
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .border(
-                                                width = 2.dp,
-                                                color = if (isSelected) tokens.fg else tokens.line,
-                                                shape = CircleShape
-                                            )
-                                            .padding(3.dp)
-                                            .clip(CircleShape)
-                                            .background(swatchColor)
-                                    )
-                                }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    text = if (warmupsEnabled) "On" else "Off",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (warmupsEnabled) tokens.accent else tokens.fg
+                                )
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider(color = tokens.line, thickness = 1.dp)
+
+                    val selectedAccent = accentPresetOf(accentKey)
+                    ColorSettingRow(
+                        title = "Accent color",
+                        selectedLabel = selectedAccent.label,
+                        swatchColor = if (isDark) selectedAccent.darkAccent else selectedAccent.lightAccent,
+                        onClick = { openColorSheet = ColorSheetType.ACCENT },
+                        testTag = "accent_row"
+                    )
+
+                    HorizontalDivider(color = tokens.line, thickness = 1.dp)
+
+                    val selectedBg = backgroundPresetOf(backgroundKey)
+                    ColorSettingRow(
+                        title = "Background color",
+                        selectedLabel = selectedBg.label,
+                        swatchColor = if (isDark) selectedBg.dark.bg else selectedBg.light.bg,
+                        onClick = { openColorSheet = ColorSheetType.BACKGROUND },
+                        testTag = "bg_row"
+                    )
+
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = "Your theme, color and sound preferences are saved automatically.",
                         fontSize = 11.5.sp,
                         color = tokens.muted
                     )
-                }
             }
         }
 
         item(key = "backup_card", contentType = "backup") {
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Backup",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.fg
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Save all your workouts, weights and benchmarks to a file, or restore them from one. Keep the file in Drive or send it to yourself on WhatsApp.",
-                        fontSize = 11.5.sp,
-                        color = tokens.muted
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = "Backup",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.fg
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Save all your workouts, weights and benchmarks to a file, or restore them from one. Keep the file in Drive or send it to yourself on WhatsApp.",
+                    fontSize = 11.5.sp,
+                    color = tokens.muted
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = {
+                            exportLauncher.launch("training-schedule-backup-${todayIsoDate()}.json")
+                        },
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.accent,
+                            contentColor = tokens.accentFg
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .testTag("backup_export_button")
                     ) {
-                        Button(
-                            onClick = {
-                                exportLauncher.launch("training-schedule-backup-${todayIsoDate()}.json")
-                            },
-                            shape = RoundedCornerShape(11.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = tokens.accent,
-                                contentColor = tokens.accentFg
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .testTag("backup_export_button")
-                        ) {
-                            Text("Export", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-                        Button(
-                            onClick = { showRestoreDialog = true },
-                            shape = RoundedCornerShape(11.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = tokens.surface3,
-                                contentColor = tokens.fg
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .testTag("backup_import_button")
-                        ) {
-                            Text("Import", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
+                        Text("Export", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = lastExportText,
-                        fontSize = 11.5.sp,
-                        color = tokens.muted
-                    )
+                    Button(
+                        onClick = { showRestoreDialog = true },
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.chipBg,
+                            contentColor = tokens.fg
+                        ),
+                        border = BorderStroke(1.dp, tokens.cardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .testTag("backup_import_button")
+                    ) {
+                        Text("Import", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = lastExportText,
+                    fontSize = 11.5.sp,
+                    color = tokens.muted
+                )
             }
         }
 
         item(key = "log_weight_card", contentType = "form_card") {
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
                     Text(
                         text = "Log Bodyweight",
                         fontSize = 15.sp,
@@ -493,18 +535,16 @@ fun BodyScreen(
                             }
                         }
                     }
-                }
             }
         }
 
         item(key = "benchmarks_card", contentType = "form_card") {
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
                     Text(
                         text = "Fitness Benchmarks",
                         fontSize = 15.sp,
@@ -630,7 +670,6 @@ fun BodyScreen(
                             }
                         }
                     }
-                }
             }
         }
     }
@@ -678,6 +717,193 @@ fun BodyScreen(
             }
         )
     }
+
+    openColorSheet?.let { sheetType ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val isAccentSheet = sheetType == ColorSheetType.ACCENT
+        val sheetTitle = if (isAccentSheet) "Accent color" else "Background color"
+        val selectedKey = if (isAccentSheet) accentKey else backgroundKey
+        val tagPrefix = if (isAccentSheet) "accent_swatch_" else "bg_swatch_"
+        val options = remember(isAccentSheet, isDark) {
+            if (isAccentSheet) {
+                AccentPresets.map { preset ->
+                    ColorSwatchOption(
+                        key = preset.key,
+                        label = preset.label,
+                        color = if (isDark) preset.darkAccent else preset.lightAccent,
+                        checkTint = if (isDark) preset.darkOnAccent else preset.lightOnAccent
+                    )
+                }
+            } else {
+                BackgroundPresets.map { preset ->
+                    ColorSwatchOption(
+                        key = preset.key,
+                        label = preset.label,
+                        color = if (isDark) preset.dark.bg else preset.light.bg,
+                        checkTint = if (isDark) Color.White else Color.Black
+                    )
+                }
+            }
+        }
+
+        ModalBottomSheet(
+            onDismissRequest = { openColorSheet = null },
+            sheetState = sheetState,
+            containerColor = tokens.surface,
+            shape = ColorSheetShape
+        ) {
+            ColorPickerSheetContent(
+                title = sheetTitle,
+                options = options,
+                selectedKey = selectedKey,
+                tagPrefix = tagPrefix,
+                onSelect = { key ->
+                    if (isAccentSheet) onSelectAccent(key) else onSelectBackground(key)
+                    openColorSheet = null
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColorSettingRow(
+    title: String,
+    selectedLabel: String,
+    swatchColor: Color,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val tokens = AppTheme.tokens
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable { onClick() }
+            .padding(vertical = 8.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(swatchColor)
+                .border(1.dp, tokens.line, CircleShape)
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = tokens.fg
+            )
+            Text(
+                text = selectedLabel,
+                fontSize = 11.sp,
+                color = tokens.muted
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = "Choose $title",
+            tint = tokens.muted,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun ColorPickerSheetContent(
+    title: String,
+    options: List<ColorSwatchOption>,
+    selectedKey: String,
+    tagPrefix: String,
+    onSelect: (String) -> Unit
+) {
+    val tokens = AppTheme.tokens
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp)
+    ) {
+        Text(
+            text = title,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.fg
+        )
+        Spacer(Modifier.height(16.dp))
+        val rows = remember(options) { options.chunked(4) }
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            rows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowItems.forEach { option ->
+                        val isSelected = option.key == selectedKey
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(GlassChipShape)
+                                .clickable { onSelect(option.key) }
+                                .padding(vertical = 6.dp)
+                                .semantics {
+                                    selected = isSelected
+                                    contentDescription = option.label
+                                }
+                                .testTag("$tagPrefix${option.key}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .border(
+                                        width = 2.dp,
+                                        color = if (isSelected) tokens.accent else Color.Transparent,
+                                        shape = CircleShape
+                                    )
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(option.color)
+                                        .border(1.dp, tokens.line, CircleShape)
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = option.checkTint,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = option.label,
+                                fontSize = 11.sp,
+                                color = tokens.muted,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    repeat(4 - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -695,19 +921,21 @@ private fun DateSelectorField(
             fontWeight = FontWeight.Bold,
             color = tokens.muted
         )
-        Surface(
-            color = tokens.bg,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, tokens.line),
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
+                .clip(GlassInputShape)
+                .background(tokens.inputBg)
                 .clickable { onClick() }
+                .padding(horizontal = 10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.padding(horizontal = 10.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.Center)
             ) {
                 Text(
                     text = date,

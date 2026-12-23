@@ -9,6 +9,7 @@ import com.example.data.ExerciseDef
 import com.example.data.ExerciseType
 import com.example.data.NutritionProfile
 import com.example.data.PreferencesManager
+import com.example.data.ProgressionEngine
 import com.example.data.SavedTimer
 import com.example.data.SetLogEntity
 import com.example.data.TrainingDatabase
@@ -43,7 +44,9 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                 tab = snap.tab,
                 isDark = snap.isDark,
                 accentKey = snap.accentKey,
+                backgroundKey = snap.backgroundKey,
                 muted = snap.muted,
+                warmupsEnabled = snap.warmupsEnabled,
                 chartEx = snap.chartEx,
                 profile = snap.profile
             )
@@ -63,6 +66,11 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
     private val _lastExportMillis = MutableStateFlow(repository.loadLastExportMillis())
     val lastExportMillis: StateFlow<Long> = _lastExportMillis.asStateFlow()
+
+    private val _workoutStartMillis = MutableStateFlow(
+        repository.loadWorkoutStartMillis(_uiState.value.week, _uiState.value.day)
+    )
+    val workoutStartMillis: StateFlow<Long> = _workoutStartMillis.asStateFlow()
 
     private var timerJob: Job? = null
     private var toastJob: Job? = null
@@ -88,10 +96,17 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                     .getOrPut(item.week) { HashMap() }
                     .getOrPut(item.day) { HashMap() }
                     .getOrPut(item.exerciseName) { HashMap() }[item.setIndex] =
-                    SetRowState(weight = item.weight, reps = item.reps, done = item.done)
+                    SetRowState(weight = item.weight, reps = item.reps, done = item.done, rir = item.rir)
             }
             _uiState.update { state ->
-                if (state.logs.isEmpty()) state.copy(logs = nested) else state
+                if (state.logs.isEmpty()) {
+                    state.copy(
+                        logs = nested,
+                        suggestions = state.computeSuggestions(logsMap = nested)
+                    )
+                } else {
+                    state
+                }
             }
         }
     }
@@ -115,7 +130,11 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                     _uiState.update { state ->
-                        if (state.customDays == grouped) state else state.copy(customDays = grouped)
+                        if (state.customDays == grouped) state
+                        else state.copy(
+                            customDays = grouped,
+                            suggestions = state.computeSuggestions(customDaysMap = grouped)
+                        )
                     }
                 }
         }
@@ -141,6 +160,21 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
     private fun restoreTimer() {
         val saved = repository.loadTimer() ?: return
+        if (saved.paused) {
+            val remMs = saved.remainingMillis.coerceAtLeast(1L)
+            val remSec = ((remMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+            _timerState.value = TimerState(
+                endMillis = 0L,
+                totalSeconds = maxOf(saved.totalSeconds, remSec),
+                label = saved.label,
+                remainingSeconds = remSec,
+                finished = false,
+                lastBeepSecond = -1,
+                paused = true,
+                pausedRemainingMillis = remMs
+            )
+            return
+        }
         val left = remainingSecondsFromEnd(saved.endMillis)
         if (left > 0) {
             _timerState.value = TimerState(
@@ -149,7 +183,9 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                 label = saved.label,
                 remainingSeconds = left,
                 finished = false,
-                lastBeepSecond = -1
+                lastBeepSecond = -1,
+                paused = false,
+                pausedRemainingMillis = 0L
             )
             startTimerLoop()
         } else {
@@ -161,14 +197,31 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val clamped = week.coerceIn(1, 16)
         repository.saveWeek(clamped)
         _activeWeightField.value = null
-        _uiState.update { it.copy(week = clamped) }
+        val day = _uiState.value.day
+        _workoutStartMillis.value = repository.loadWorkoutStartMillis(clamped, day)
+        _uiState.update { state ->
+            state.copy(
+                week = clamped,
+                expandedRirKey = null,
+                suggestions = state.computeSuggestions(weekNum = clamped, dayNum = day)
+            )
+        }
     }
 
     fun selectDay(day: Int) {
         val clamped = day.coerceIn(1, 7)
         repository.saveDay(clamped)
         _activeWeightField.value = null
-        _uiState.update { it.copy(day = clamped, editing = false) }
+        val week = _uiState.value.week
+        _workoutStartMillis.value = repository.loadWorkoutStartMillis(week, clamped)
+        _uiState.update { state ->
+            state.copy(
+                day = clamped,
+                editing = false,
+                expandedRirKey = null,
+                suggestions = state.computeSuggestions(weekNum = week, dayNum = clamped)
+            )
+        }
     }
 
     fun selectTab(tab: AppTab) {
@@ -304,7 +357,8 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             setIndex = setIndex,
             weight = newRow.weight,
             reps = newRow.reps,
-            done = newRow.done
+            done = newRow.done,
+            rir = newRow.rir
         )
         scheduleDebouncedSetWrite(entity)
     }
@@ -323,13 +377,40 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             setIndex = setIndex,
             weight = newRow.weight,
             reps = newRow.reps,
-            done = newRow.done
+            done = newRow.done,
+            rir = newRow.rir
         )
         scheduleDebouncedSetWrite(entity)
     }
 
+    fun updateSetRir(exerciseName: String, setIndex: Int, rir: String) {
+        if (ProgressionEngine.isWarmupSet(setIndex)) return
+        val state = _uiState.value
+        val current = state.setRow(state.week, state.day, exerciseName, setIndex)
+        val nextRir = if (current.rir == rir) "" else rir
+        val newRow = current.copy(rir = nextRir)
+        applyInMemorySetUpdate(state.week, state.day, exerciseName, setIndex, newRow)
+        val key = setWriteKey(state.week, state.day, exerciseName, setIndex)
+        synchronized(pendingSetEntities) {
+            pendingSetJobs.remove(key)?.cancel()
+            pendingSetEntities.remove(key)
+        }
+        val entity = SetLogEntity(
+            week = state.week,
+            day = state.day,
+            exerciseName = exerciseName,
+            setIndex = setIndex,
+            weight = newRow.weight,
+            reps = newRow.reps,
+            done = newRow.done,
+            rir = newRow.rir
+        )
+        viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
+    }
+
     fun toggleSetDone(exerciseName: String, setIndex: Int, restSeconds: Int) {
         val state = _uiState.value
+        val isWarmup = ProgressionEngine.isWarmupSet(setIndex)
         val current = state.setRow(state.week, state.day, exerciseName, setIndex)
         val newDone = !current.done
         val newRow = current.copy(done = newDone)
@@ -348,11 +429,23 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             setIndex = setIndex,
             weight = newRow.weight,
             reps = newRow.reps,
-            done = newRow.done
+            done = newRow.done,
+            rir = newRow.rir
         )
         viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
-        if (newDone) {
-            startTimer(restSeconds, "Rest: $exerciseName")
+        if (!isWarmup) {
+            val rirKey = rirRowKey(state.week, state.day, exerciseName, setIndex)
+            if (newDone) {
+                if (_workoutStartMillis.value <= 0L) {
+                    val now = System.currentTimeMillis()
+                    repository.saveWorkoutStartMillis(state.week, state.day, now)
+                    _workoutStartMillis.value = now
+                }
+                _uiState.update { it.copy(expandedRirKey = rirKey) }
+                startTimer(restSeconds, "Rest: $exerciseName")
+            } else if (_uiState.value.expandedRirKey == rirKey) {
+                _uiState.update { it.copy(expandedRirKey = null) }
+            }
         }
     }
 
@@ -383,7 +476,8 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         setIndex = idx,
                         weight = updated.weight,
                         reps = updated.reps,
-                        done = updated.done
+                        done = updated.done,
+                        rir = updated.rir
                     )
                 )
             }
@@ -402,6 +496,15 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val w1 = state.setRow(state.week, state.day, exercise.name, 0).weight
         if (w1.isBlank()) return
+        fillEmptyWorkingWeights(exercise, w1, startIndex = 1)
+    }
+
+    fun applySuggestedWeight(exercise: ExerciseDef, weightText: String) {
+        if (weightText.isBlank()) return
+        fillEmptyWorkingWeights(exercise, weightText, startIndex = 0)
+    }
+
+    private fun fillEmptyWorkingWeights(exercise: ExerciseDef, weightText: String, startIndex: Int) {
         val entities = mutableListOf<SetLogEntity>()
 
         _uiState.update { s ->
@@ -409,10 +512,10 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             val exMap = dayMap[s.day]?.toMutableMap() ?: mutableMapOf()
             val setMap = exMap[exercise.name]?.toMutableMap() ?: mutableMapOf()
 
-            for (idx in 1 until exercise.sets) {
+            for (idx in startIndex until exercise.sets) {
                 val current = setMap[idx] ?: SetRowState()
                 if (current.weight.isNotBlank()) continue
-                val updated = current.copy(weight = w1)
+                val updated = current.copy(weight = weightText)
                 setMap[idx] = updated
                 entities.add(
                     SetLogEntity(
@@ -422,7 +525,8 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         setIndex = idx,
                         weight = updated.weight,
                         reps = updated.reps,
-                        done = updated.done
+                        done = updated.done,
+                        rir = updated.rir
                     )
                 )
             }
@@ -436,7 +540,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
         if (entities.isNotEmpty()) {
             viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLogs(entities) }
-            showToast("Filled ${w1}kg")
+            showToast("Filled ${weightText}kg")
         }
     }
 
@@ -521,14 +625,16 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     fun startTimer(seconds: Int, label: String) {
         val safeSeconds = seconds.coerceAtLeast(1)
         val endMillis = System.currentTimeMillis() + safeSeconds * 1000L
-        repository.saveTimer(SavedTimer(endMillis, safeSeconds, label))
+        repository.saveTimer(SavedTimer(endMillis, safeSeconds, label, paused = false, remainingMillis = 0L))
         _timerState.value = TimerState(
             endMillis = endMillis,
             totalSeconds = safeSeconds,
             label = label,
             remainingSeconds = safeSeconds,
             finished = false,
-            lastBeepSecond = -1
+            lastBeepSecond = -1,
+            paused = false,
+            pausedRemainingMillis = 0L
         )
         startTimerLoop()
     }
@@ -540,25 +646,95 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         _timerState.value = null
     }
 
+    private fun finishTimer(current: TimerState) {
+        timerJob?.cancel()
+        timerJob = null
+        repository.saveTimer(null)
+        soundAndHaptics.playAlarm(_uiState.value.muted)
+        _timerState.value = current.copy(
+            endMillis = 0L,
+            remainingSeconds = 0,
+            finished = true,
+            paused = false,
+            pausedRemainingMillis = 0L
+        )
+    }
+
+    fun pauseTimer() {
+        val current = _timerState.value ?: return
+        if (current.finished || current.paused) return
+        val remainingMs = (current.endMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        if (remainingMs <= 0L) {
+            finishTimer(current)
+            return
+        }
+        timerJob?.cancel()
+        timerJob = null
+        val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+        repository.saveTimer(
+            SavedTimer(
+                endMillis = 0L,
+                totalSeconds = current.totalSeconds,
+                label = current.label,
+                paused = true,
+                remainingMillis = remainingMs
+            )
+        )
+        _timerState.value = current.copy(
+            endMillis = 0L,
+            remainingSeconds = remSec,
+            paused = true,
+            pausedRemainingMillis = remainingMs
+        )
+    }
+
+    fun resumeTimer() {
+        val current = _timerState.value ?: return
+        if (current.finished || !current.paused) return
+        val remMs = current.pausedRemainingMillis.coerceAtLeast(1L)
+        val newEnd = System.currentTimeMillis() + remMs
+        val remSec = ((remMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+        val newTotal = maxOf(current.totalSeconds, remSec)
+        repository.saveTimer(
+            SavedTimer(
+                endMillis = newEnd,
+                totalSeconds = newTotal,
+                label = current.label,
+                paused = false,
+                remainingMillis = 0L
+            )
+        )
+        _timerState.value = current.copy(
+            endMillis = newEnd,
+            totalSeconds = newTotal,
+            remainingSeconds = remSec,
+            paused = false,
+            pausedRemainingMillis = 0L,
+            lastBeepSecond = -1
+        )
+        startTimerLoop()
+    }
+
     fun adjustTimer(deltaSeconds: Int) {
         val current = _timerState.value ?: return
-        if (current.finished) return
+        if (current.finished || current.paused) return
         val newEnd = current.endMillis + deltaSeconds * 1000L
         val now = System.currentTimeMillis()
         if (newEnd - now <= 0L) {
-            timerJob?.cancel()
-            timerJob = null
-            repository.saveTimer(null)
-            soundAndHaptics.playAlarm(_uiState.value.muted)
-            _timerState.value = current.copy(
-                remainingSeconds = 0,
-                finished = true
-            )
+            finishTimer(current)
             return
         }
         val newRemaining = remainingSecondsFromEnd(newEnd)
         val newTotal = maxOf(current.totalSeconds, newRemaining)
-        repository.saveTimer(SavedTimer(newEnd, newTotal, current.label))
+        repository.saveTimer(
+            SavedTimer(
+                endMillis = newEnd,
+                totalSeconds = newTotal,
+                label = current.label,
+                paused = false,
+                remainingMillis = 0L
+            )
+        )
         _timerState.value = current.copy(
             endMillis = newEnd,
             totalSeconds = newTotal,
@@ -573,15 +749,18 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         timerJob = viewModelScope.launch {
             while (isActive) {
                 val current = _timerState.value ?: break
-                if (current.finished) break
+                if (current.finished || current.paused) break
                 val now = System.currentTimeMillis()
                 val left = remainingSecondsFromEnd(current.endMillis)
                 if (left <= 0) {
                     repository.saveTimer(null)
                     soundAndHaptics.playAlarm(_uiState.value.muted)
                     _timerState.value = current.copy(
+                        endMillis = 0L,
                         remainingSeconds = 0,
-                        finished = true
+                        finished = true,
+                        paused = false,
+                        pausedRemainingMillis = 0L
                     )
                     break
                 } else if (left != current.remainingSeconds) {
@@ -630,9 +809,20 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         showToast(if (nextMuted) "Rest timer sound muted" else "Rest timer sound enabled")
     }
 
+    fun toggleWarmupsEnabled() {
+        val next = !_uiState.value.warmupsEnabled
+        repository.saveWarmupsEnabled(next)
+        _uiState.update { it.copy(warmupsEnabled = next) }
+    }
+
     fun selectAccent(key: String) {
         repository.saveAccent(key)
         _uiState.update { it.copy(accentKey = key) }
+    }
+
+    fun selectBackground(key: String) {
+        repository.saveBackground(key)
+        _uiState.update { it.copy(backgroundKey = key) }
     }
 
     fun addWeightEntry(date: String, kg: String) {
@@ -742,10 +932,11 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         .getOrPut(item.week) { HashMap() }
                         .getOrPut(item.day) { HashMap() }
                         .getOrPut(item.exerciseName) { HashMap() }[item.setIndex] =
-                        SetRowState(weight = item.weight, reps = item.reps, done = item.done)
+                        SetRowState(weight = item.weight, reps = item.reps, done = item.done, rir = item.rir)
                 }
                 val snap = repository.loadPrefs()
                 _activeWeightField.value = null
+                _workoutStartMillis.value = repository.loadWorkoutStartMillis(snap.week, snap.day)
                 _uiState.update { state ->
                     state.copy(
                         week = snap.week,
@@ -753,11 +944,19 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         tab = snap.tab,
                         isDark = snap.isDark,
                         accentKey = snap.accentKey,
+                        backgroundKey = snap.backgroundKey,
                         muted = snap.muted,
+                        warmupsEnabled = snap.warmupsEnabled,
                         chartEx = snap.chartEx,
                         profile = snap.profile,
                         editing = false,
-                        logs = nested
+                        expandedRirKey = null,
+                        logs = nested,
+                        suggestions = state.computeSuggestions(
+                            weekNum = snap.week,
+                            dayNum = snap.day,
+                            logsMap = nested
+                        )
                     )
                 }
                 withContext(Dispatchers.Main) { showToast("Backup restored") }

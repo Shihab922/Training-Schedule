@@ -3,6 +3,7 @@ package com.example
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,12 +15,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +37,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,12 +51,14 @@ import com.example.data.AppTab
 import com.example.ui.components.BottomBarAndTimer
 import com.example.ui.components.PlatePickerBar
 import com.example.ui.components.TopScheduleBar
+import com.example.ui.components.WorkoutStatsBar
 import com.example.ui.screens.BodyScreen
 import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.TargetsScreen
 import com.example.ui.screens.WorkoutScreen
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.TrainingScheduleTheme
+import com.example.ui.theme.backgroundPresetOf
 import com.example.viewmodel.TrainingViewModel
 
 class MainActivity : ComponentActivity() {
@@ -56,7 +70,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(state.isDark) {
+            LaunchedEffect(state.isDark, state.backgroundKey) {
+                val bgPreset = backgroundPresetOf(state.backgroundKey)
+                val bgArgb = (if (state.isDark) bgPreset.dark.bg else bgPreset.light.bg).toArgb()
+                val barStyle = if (state.isDark) {
+                    SystemBarStyle.dark(bgArgb)
+                } else {
+                    SystemBarStyle.light(bgArgb, bgArgb)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.isAppearanceLightStatusBars = !state.isDark
                 controller.isAppearanceLightNavigationBars = !state.isDark
@@ -67,7 +92,8 @@ class MainActivity : ComponentActivity() {
 
             TrainingScheduleTheme(
                 darkTheme = state.isDark,
-                accentKey = state.accentKey
+                accentKey = state.accentKey,
+                backgroundKey = state.backgroundKey
             ) {
                 TrainingScheduleApp(
                     viewModel = viewModel,
@@ -84,7 +110,7 @@ private fun TimerKeepScreenOnEffect(
     activity: ComponentActivity
 ) {
     val timer by viewModel.timerState.collectAsStateWithLifecycle()
-    val keepAwake = timer != null && timer?.finished == false
+    val keepAwake = timer != null && timer?.finished == false && timer?.paused == false
     DisposableEffect(keepAwake) {
         if (keepAwake) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -115,10 +141,21 @@ private fun TrainingScheduleApp(
         (1..7).map { d -> state.dayHasDoneSets(state.week, d) }
     }
 
+    val topGlowColor = tokens.topGlow
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(tokens.bg),
+            .background(tokens.bg)
+            .drawWithCache {
+                val glowBrush = Brush.radialGradient(
+                    colors = listOf(topGlowColor, Color.Transparent),
+                    center = Offset(size.width * 0.5f, 0f),
+                    radius = (size.width * 0.60f).coerceAtLeast(1f)
+                )
+                onDrawBehind {
+                    drawRect(brush = glowBrush)
+                }
+            },
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -135,24 +172,56 @@ private fun TrainingScheduleApp(
                 onSelectDay = viewModel::selectDay
             )
 
+            val workoutModels = if (state.tab == AppTab.TRAIN) {
+                remember(
+                    state.week,
+                    state.day,
+                    state.logs,
+                    state.customDays,
+                    state.collapsedKeys,
+                    state.warmupsEnabled,
+                    state.expandedRirKey,
+                    state.suggestions
+                ) {
+                    state.buildWorkoutModels()
+                }
+            } else {
+                null
+            }
+
+            if (state.tab == AppTab.TRAIN && workoutModels != null) {
+                // Isolated leaf slot: 1Hz timer ticks and stopwatch only recompose WorkoutStatsBar!
+                WorkoutStatsBarSlot(
+                    viewModel = viewModel,
+                    doneSets = workoutModels.first.doneSets,
+                    totalSets = workoutModels.first.totalSets
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val listPadding = remember { PaddingValues(top = 10.dp, bottom = 76.dp) }
+                val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val listPadding = remember(navBarBottom) {
+                    PaddingValues(top = 10.dp, bottom = 64.dp + 12.dp + navBarBottom + 16.dp)
+                }
 
                 when (state.tab) {
                     AppTab.TRAIN -> {
                         val dayPlan = remember(state.day) {
                             com.example.data.TrainingProgramData.dayPlan(state.day)
                         }
-                        val (summary, cards) = remember(
+                        val (summary, cards) = workoutModels ?: remember(
                             state.week,
                             state.day,
                             state.logs,
                             state.customDays,
-                            state.collapsedKeys
+                            state.collapsedKeys,
+                            state.warmupsEnabled,
+                            state.expandedRirKey,
+                            state.suggestions
                         ) {
                             state.buildWorkoutModels()
                         }
@@ -179,10 +248,12 @@ private fun TrainingScheduleApp(
                             onToggleFold = viewModel::toggleFold,
                             onCopyPrevious = viewModel::copyPreviousWeek,
                             onFillDown = viewModel::fillDownFirstSetWeight,
+                            onApplySuggestion = viewModel::applySuggestedWeight,
                             onWeightFocus = viewModel::setActiveWeightField,
                             onWeightChange = viewModel::updateSetWeight,
                             onRepsChange = viewModel::updateSetReps,
                             onToggleDone = viewModel::toggleSetDone,
+                            onRirSelect = viewModel::updateSetRir,
                             onUpdateCustom = viewModel::updateCustomExercise,
                             onMoveCustomUp = viewModel::moveCustomExerciseUp,
                             onMoveCustomDown = viewModel::moveCustomExerciseDown,
@@ -243,12 +314,16 @@ private fun TrainingScheduleApp(
                         BodyScreen(
                             isDark = state.isDark,
                             accentKey = state.accentKey,
+                            backgroundKey = state.backgroundKey,
                             muted = state.muted,
+                            warmupsEnabled = state.warmupsEnabled,
                             weights = state.weights,
                             benchmarks = state.benchmarks,
                             onToggleTheme = viewModel::toggleTheme,
                             onToggleSound = viewModel::toggleSoundMuted,
+                            onToggleWarmups = viewModel::toggleWarmupsEnabled,
                             onSelectAccent = viewModel::selectAccent,
+                            onSelectBackground = viewModel::selectBackground,
                             onSaveWeight = viewModel::addWeightEntry,
                             onDeleteWeight = viewModel::deleteWeightEntry,
                             onSaveBenchmark = viewModel::addBenchmark,
@@ -267,16 +342,26 @@ private fun TrainingScheduleApp(
                     visibleOnScreen = state.tab == AppTab.TRAIN && !state.editing,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 10.dp)
+                        .navigationBarsPadding()
+                        .padding(bottom = 86.dp)
+                )
+
+                BottomBarSlot(
+                    viewModel = viewModel,
+                    currentTab = state.tab,
+                    modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
-
-            // Isolated leaf slot: 1Hz timer ticks only recompose BottomBarAndTimer!
-            BottomBarSlot(
-                viewModel = viewModel,
-                currentTab = state.tab
-            )
         }
+
+        // Keep the screen background color behind the system gesture/navigation bar area
+        Spacer(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                .background(tokens.bg)
+        )
 
         // Isolated leaf slot: toast updates only recompose ToastOverlay!
         ToastOverlay(
@@ -309,17 +394,35 @@ private fun PlatePickerOverlay(
 }
 
 @Composable
-private fun BottomBarSlot(
+private fun WorkoutStatsBarSlot(
     viewModel: TrainingViewModel,
-    currentTab: AppTab
+    doneSets: Int,
+    totalSets: Int
 ) {
     val timer by viewModel.timerState.collectAsStateWithLifecycle()
-    BottomBarAndTimer(
-        currentTab = currentTab,
+    val workoutStartMillis by viewModel.workoutStartMillis.collectAsStateWithLifecycle()
+    WorkoutStatsBar(
+        workoutStartMillis = workoutStartMillis,
+        doneSets = doneSets,
+        totalSets = totalSets,
         timer = timer,
-        onSelectTab = viewModel::selectTab,
+        onPauseTimer = viewModel::pauseTimer,
+        onResumeTimer = viewModel::resumeTimer,
         onAdjustTimer = viewModel::adjustTimer,
         onDismissTimer = viewModel::stopTimer
+    )
+}
+
+@Composable
+private fun BottomBarSlot(
+    viewModel: TrainingViewModel,
+    currentTab: AppTab,
+    modifier: Modifier = Modifier
+) {
+    BottomBarAndTimer(
+        currentTab = currentTab,
+        onSelectTab = viewModel::selectTab,
+        modifier = modifier
     )
 }
 

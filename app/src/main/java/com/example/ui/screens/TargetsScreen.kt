@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -39,8 +41,11 @@ import androidx.compose.ui.unit.sp
 import com.example.data.NutritionProfile
 import com.example.data.TrainingProgramData
 import com.example.ui.theme.AppTheme
+import com.example.ui.theme.GlassChipShape
+import com.example.ui.theme.GlassInputShape
 import com.example.ui.theme.IbmPlexMono
 import com.example.ui.theme.PlusJakartaSans
+import com.example.ui.theme.glassCard
 import java.util.Locale
 
 private val sexOptions = listOf("m" to "Male", "f" to "Female")
@@ -74,37 +79,34 @@ fun TargetsScreen(
     ) {
         item(key = "targets_header", contentType = "header") {
             Spacer(Modifier.height(2.dp))
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Nutrition Targets",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = tokens.fg
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Daily goals, not a meal plan",
-                        fontSize = 12.sp,
-                        color = tokens.muted
-                    )
-                }
+                Text(
+                    text = "Nutrition Targets",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = tokens.fg
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Daily goals, not a meal plan",
+                    fontSize = 12.sp,
+                    color = tokens.muted
+                )
             }
         }
 
         item(key = "daily_targets_card", contentType = "targets_card") {
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
                     if (targets == null) {
                         Text(
                             text = "Enter your age, height and weight to see your targets.",
@@ -150,18 +152,16 @@ fun TargetsScreen(
                             color = tokens.muted
                         )
                     }
-                }
             }
         }
 
         item(key = "body_stats_form", contentType = "profile_form") {
-            Surface(
-                color = tokens.surface,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, tokens.line),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(tokens)
+                    .padding(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
                     Text(
                         text = "Body Stats and Goal",
                         fontSize = 15.sp,
@@ -225,7 +225,6 @@ fun TargetsScreen(
                         onValueChange = { v -> onUpdateProfile { it.copy(bmr = v) } },
                         modifier = Modifier.fillMaxWidth(0.5f)
                     )
-                }
             }
         }
     }
@@ -239,13 +238,13 @@ private fun StatTile(
     modifier: Modifier = Modifier
 ) {
     val tokens = AppTheme.tokens
-    Surface(
-        color = tokens.bg,
-        shape = RoundedCornerShape(11.dp),
-        border = BorderStroke(1.dp, tokens.line),
+    Box(
         modifier = modifier
+            .clip(GlassChipShape)
+            .background(tokens.chipBg)
+            .padding(11.dp)
     ) {
-        Column(modifier = Modifier.padding(11.dp)) {
+        Column {
             Text(
                 text = label,
                 fontSize = 11.sp,
@@ -283,18 +282,15 @@ fun LabeledNumberField(
             fontWeight = FontWeight.Bold,
             color = tokens.muted
         )
-        Surface(
-            color = tokens.bg,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, tokens.line),
+        Box(
+            contentAlignment = Alignment.CenterStart,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
+                .clip(GlassInputShape)
+                .background(tokens.inputBg)
+                .padding(horizontal = 10.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = Modifier.padding(horizontal = 10.dp)
-            ) {
                 if (value.isEmpty() && placeholder.isNotEmpty()) {
                     Text(
                         text = placeholder,
@@ -315,9 +311,8 @@ fun LabeledNumberField(
                     ),
                     cursorBrush = SolidColor(tokens.accent),
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -342,19 +337,21 @@ private fun LabeledDropdownField(
             color = tokens.muted
         )
         Box {
-            Surface(
-                color = tokens.bg,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, tokens.line),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
+                    .clip(GlassInputShape)
+                    .background(tokens.inputBg)
                     .clickable { expanded = true }
+                    .padding(horizontal = 10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.padding(horizontal = 10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.Center)
                 ) {
                     Text(
                         text = selectedLabel,

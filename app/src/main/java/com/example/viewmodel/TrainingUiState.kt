@@ -6,6 +6,9 @@ import com.example.data.BenchmarkEntity
 import com.example.data.ExerciseDef
 import com.example.data.ExerciseType
 import com.example.data.NutritionProfile
+import com.example.data.ProgressionEngine
+import com.example.data.SetLogEntity
+import com.example.data.Suggestion
 import com.example.data.TrainingProgramData
 import com.example.data.WeightEntryEntity
 import kotlin.math.max
@@ -15,7 +18,16 @@ import kotlin.math.round
 data class SetRowState(
     val weight: String = "",
     val reps: String = "",
-    val done: Boolean = false
+    val done: Boolean = false,
+    val rir: String = ""
+)
+
+@Immutable
+data class WarmupRowModel(
+    val setIndex: Int,
+    val row: SetRowState,
+    val weightPlaceholder: String,
+    val repsPlaceholder: String
 )
 
 @Immutable
@@ -31,7 +43,9 @@ data class TimerState(
     val label: String,
     val remainingSeconds: Int,
     val finished: Boolean,
-    val lastBeepSecond: Int = -1
+    val lastBeepSecond: Int = -1,
+    val paused: Boolean = false,
+    val pausedRemainingMillis: Long = 0L
 )
 
 @Immutable
@@ -74,7 +88,10 @@ data class ExerciseCardModel(
     val nextSetIndex: Int?,
     val prevWeek: Int?,
     val prevBestKg: String?,
-    val firstSetWeight: String?
+    val firstSetWeight: String?,
+    val warmupRows: List<WarmupRowModel> = emptyList(),
+    val suggestion: Suggestion? = null,
+    val expandedRirSetIndex: Int? = null
 )
 
 @Immutable
@@ -86,6 +103,9 @@ data class WorkoutSummaryModel(
     val progressFraction: Float
 )
 
+fun rirRowKey(week: Int, day: Int, exerciseName: String, setIndex: Int): String =
+    "${week}_${day}_${exerciseName}_$setIndex"
+
 @Immutable
 data class TrainingUiState(
     val week: Int = 1,
@@ -93,17 +113,22 @@ data class TrainingUiState(
     val tab: AppTab = AppTab.TRAIN,
     val isDark: Boolean = true,
     val accentKey: String = "green",
+    val backgroundKey: String = "default",
     val muted: Boolean = false,
+    val warmupsEnabled: Boolean = true,
     val chartEx: String = "",
     val editing: Boolean = false,
     val collapsedKeys: Set<String> = emptySet(),
+    val expandedRirKey: String? = null,
     val profile: NutritionProfile = NutritionProfile(),
     // week -> day -> exerciseName -> setIndex -> SetRowState
     val logs: Map<Int, Map<Int, Map<String, Map<Int, SetRowState>>>> = emptyMap(),
     // day -> custom exercise list
     val customDays: Map<Int, List<ExerciseDef>> = emptyMap(),
     val weights: List<WeightEntryEntity> = emptyList(),
-    val benchmarks: List<BenchmarkEntity> = emptyList()
+    val benchmarks: List<BenchmarkEntity> = emptyList(),
+    // Precomputed per week/day in ViewModel
+    val suggestions: Map<String, Suggestion> = emptyMap()
 ) {
     fun effectiveProgram(dayNum: Int = day, weekNum: Int = week): List<ExerciseDef> {
         val baseList = customDays[dayNum] ?: TrainingProgramData.dayPlan(dayNum).exercises
@@ -124,12 +149,15 @@ data class TrainingUiState(
 
     fun dayHasDoneSets(weekNum: Int, dayNum: Int): Boolean {
         val dayLogs = logs[weekNum]?.get(dayNum) ?: return false
-        return dayLogs.values.any { setsMap -> setsMap.values.any { it.done } }
+        return dayLogs.values.any { setsMap ->
+            setsMap.any { (idx, st) -> !ProgressionEngine.isWarmupSet(idx) && st.done }
+        }
     }
 
     fun previousData(exerciseName: String): PreviousLiftData? {
         for (w in (week - 1) downTo 1) {
-            val setsMap = logs[w]?.get(day)?.get(exerciseName) ?: continue
+            val rawMap = logs[w]?.get(day)?.get(exerciseName) ?: continue
+            val setsMap = rawMap.filterKeys { !ProgressionEngine.isWarmupSet(it) }
             val bestEntry = setsMap.values
                 .mapNotNull { row ->
                     val kg = TrainingProgramData.parseNum(row.weight)
@@ -145,6 +173,44 @@ data class TrainingUiState(
             }
         }
         return null
+    }
+
+    fun computeSuggestions(
+        weekNum: Int = week,
+        dayNum: Int = day,
+        logsMap: Map<Int, Map<Int, Map<String, Map<Int, SetRowState>>>> = logs,
+        customDaysMap: Map<Int, List<ExerciseDef>> = customDays
+    ): Map<String, Suggestion> {
+        val baseList = customDaysMap[dayNum] ?: TrainingProgramData.dayPlan(dayNum).exercises
+        val out = mutableMapOf<String, Suggestion>()
+        for (ex in baseList) {
+            if (ex.type != ExerciseType.LIFT) continue
+            val prevEntities = mutableListOf<SetLogEntity>()
+            for (w in 1 until weekNum) {
+                val setMap = logsMap[w]?.get(dayNum)?.get(ex.name) ?: continue
+                for ((idx, st) in setMap) {
+                    if (ProgressionEngine.isWarmupSet(idx)) continue
+                    prevEntities.add(
+                        SetLogEntity(
+                            week = w,
+                            day = dayNum,
+                            exerciseName = ex.name,
+                            setIndex = idx,
+                            weight = st.weight,
+                            reps = st.reps,
+                            done = st.done,
+                            rir = st.rir
+                        )
+                    )
+                }
+            }
+            val effectiveEx = ex.copy(sets = TrainingProgramData.effectiveSets(ex.sets, weekNum))
+            val suggestion = ProgressionEngine.suggest(effectiveEx, weekNum, prevEntities)
+            if (suggestion != null) {
+                out[ex.name] = suggestion
+            }
+        }
+        return out
     }
 
     fun buildWorkoutModels(): Pair<WorkoutSummaryModel, List<ExerciseCardModel>> {
@@ -175,6 +241,7 @@ data class TrainingUiState(
             }
         }
 
+        var liftOrdinal = 0
         val cards = program.mapIndexed { idx, ex ->
             val foldKey = "${day}_$idx"
             if (ex.type == ExerciseType.CARDIO) {
@@ -193,11 +260,41 @@ data class TrainingUiState(
                     firstSetWeight = null
                 )
             } else {
+                val thisLiftOrdinal = liftOrdinal
+                liftOrdinal++
                 val rows = List(ex.sets) { s -> setRow(week, day, ex.name, s) }
                 val exDoneCount = rows.count { it.done }
                 val allDone = ex.sets > 0 && exDoneCount == ex.sets
                 val prev = previousData(ex.name)
                 val firstW = rows.firstOrNull()?.weight?.takeIf { it.isNotBlank() && ex.sets > 1 }
+                val warmupRows = if (warmupsEnabled && thisLiftOrdinal < 2) {
+                    val w1 = TrainingProgramData.parseNum(rows.firstOrNull()?.weight)
+                    val w50 = if (w1 != null && w1 > 0.0) {
+                        formatKg(ProgressionEngine.roundToNearest2_5(w1 * 0.50))
+                    } else ""
+                    val w75 = if (w1 != null && w1 > 0.0) {
+                        formatKg(ProgressionEngine.roundToNearest2_5(w1 * 0.75))
+                    } else ""
+                    listOf(
+                        WarmupRowModel(
+                            setIndex = ProgressionEngine.WARMUP_SET_INDEX_BASE,
+                            row = setRow(week, day, ex.name, ProgressionEngine.WARMUP_SET_INDEX_BASE),
+                            weightPlaceholder = if (w50.isNotEmpty()) w50 else "kg",
+                            repsPlaceholder = "8"
+                        ),
+                        WarmupRowModel(
+                            setIndex = ProgressionEngine.WARMUP_SET_INDEX_BASE + 1,
+                            row = setRow(week, day, ex.name, ProgressionEngine.WARMUP_SET_INDEX_BASE + 1),
+                            weightPlaceholder = if (w75.isNotEmpty()) w75 else "kg",
+                            repsPlaceholder = "4"
+                        )
+                    )
+                } else {
+                    emptyList()
+                }
+                val expandedRirIdx = (0 until ex.sets).firstOrNull { s ->
+                    expandedRirKey == rirRowKey(week, day, ex.name, s)
+                }
                 ExerciseCardModel(
                     key = "lift_${week}_${day}_${idx}_${ex.name}",
                     foldKey = foldKey,
@@ -210,7 +307,10 @@ data class TrainingUiState(
                     nextSetIndex = if (nextSetPair?.first == idx) nextSetPair?.second else null,
                     prevWeek = prev?.week,
                     prevBestKg = prev?.bestKg,
-                    firstSetWeight = firstW
+                    firstSetWeight = firstW,
+                    warmupRows = warmupRows,
+                    suggestion = suggestions[ex.name],
+                    expandedRirSetIndex = expandedRirIdx
                 )
             }
         }
@@ -230,7 +330,8 @@ data class TrainingUiState(
         for ((wk, dayMap) in logs) {
             for ((_, exMap) in dayMap) {
                 for ((exName, setMap) in exMap) {
-                    for (st in setMap.values) {
+                    for ((idx, st) in setMap) {
+                        if (ProgressionEngine.isWarmupSet(idx)) continue
                         val wt = TrainingProgramData.parseNum(st.weight) ?: continue
                         if (!st.done || wt <= 0.0) continue
                         val rp = TrainingProgramData.parseNum(st.reps) ?: 0.0
@@ -256,7 +357,8 @@ data class TrainingUiState(
             var bestR = 0.0
             for (exMap in dayMap.values) {
                 val setMap = exMap[exerciseName] ?: continue
-                for (st in setMap.values) {
+                for ((idx, st) in setMap) {
+                    if (ProgressionEngine.isWarmupSet(idx)) continue
                     val wt = TrainingProgramData.parseNum(st.weight) ?: continue
                     if (!st.done || wt <= 0.0) continue
                     val rp = TrainingProgramData.parseNum(st.reps) ?: 0.0
@@ -282,7 +384,7 @@ data class TrainingUiState(
                 val dayMap = logs[w] ?: continue
                 for (exMap in dayMap.values) {
                     val setMap = exMap[exerciseName] ?: continue
-                    for (idx in setMap.keys.sorted()) {
+                    for (idx in setMap.keys.filter { !ProgressionEngine.isWarmupSet(it) }.sorted()) {
                         val st = setMap[idx] ?: continue
                         val wt = TrainingProgramData.parseNum(st.weight) ?: continue
                         if (!st.done || wt <= 0.0) continue
@@ -312,14 +414,7 @@ data class TrainingUiState(
     }
 }
 
-fun formatKg(value: Double): String {
-    val rounded = round(value * 10.0) / 10.0
-    return if (rounded == rounded.toLong().toDouble()) {
-        rounded.toLong().toString()
-    } else {
-        rounded.toString()
-    }
-}
+fun formatKg(value: Double): String = ProgressionEngine.formatKg(value)
 
 fun remainingSecondsFromEnd(endMillis: Long): Int =
     max(0, kotlin.math.ceil((endMillis - System.currentTimeMillis()) / 1000.0).toInt())

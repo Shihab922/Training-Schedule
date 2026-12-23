@@ -21,11 +21,17 @@ class TrainingRepository(
     fun saveTab(tab: AppTab) = prefs.saveTab(tab)
     fun saveTheme(isDark: Boolean) = prefs.saveTheme(isDark)
     fun saveAccent(key: String) = prefs.saveAccent(key)
+    fun saveBackground(key: String) = prefs.saveBackground(key)
     fun saveMuted(muted: Boolean) = prefs.saveMuted(muted)
     fun saveChartEx(ex: String) = prefs.saveChartEx(ex)
+    fun saveWarmupsEnabled(enabled: Boolean) = prefs.saveWarmupsEnabled(enabled)
     fun saveProfile(profile: NutritionProfile) = prefs.saveProfile(profile)
     fun saveTimer(timer: SavedTimer?) = prefs.saveTimer(timer)
     fun loadTimer(): SavedTimer? = prefs.loadTimer()
+    fun saveWorkoutStartMillis(week: Int, day: Int, startMillis: Long) =
+        prefs.saveWorkoutStartMillis(week, day, startMillis)
+    fun loadWorkoutStartMillis(week: Int, day: Int): Long =
+        prefs.loadWorkoutStartMillis(week, day)
     fun saveLastExportMillis(millis: Long) = prefs.saveLastExportMillis(millis)
     fun loadLastExportMillis(): Long = prefs.loadLastExportMillis()
 
@@ -98,6 +104,7 @@ class TrainingRepository(
                     .put("weight", item.weight)
                     .put("reps", item.reps)
                     .put("done", item.done)
+                    .put("rir", item.rir)
             )
         }
         root.put("set_logs", setLogsArr)
@@ -163,6 +170,7 @@ class TrainingRepository(
             .put("tab", snap.tab.code)
             .put("theme", if (snap.isDark) "dark" else "light")
             .put("accentKey", snap.accentKey)
+            .put("bgKey", snap.backgroundKey)
             .put("muted", snap.muted)
             .put("chartEx", snap.chartEx)
 
@@ -195,7 +203,8 @@ class TrainingRepository(
                             setIndex = obj.optInt("setIndex", 0),
                             weight = obj.optStringOrDefault("weight", ""),
                             reps = obj.optStringOrDefault("reps", ""),
-                            done = obj.optBoolean("done", false)
+                            done = obj.optBoolean("done", false),
+                            rir = obj.optStringOrDefault("rir", "")
                         )
                     )
                 }
@@ -304,6 +313,7 @@ class TrainingRepository(
             val theme = prefsObj?.optStringOrDefault("theme", "dark") ?: "dark"
             prefs.saveTheme(theme != "light")
             prefs.saveAccent(prefsObj?.optStringOrDefault("accentKey", defaults.accentKey) ?: defaults.accentKey)
+            prefs.saveBackground(prefsObj?.optStringOrDefault("bgKey", defaults.backgroundKey) ?: defaults.backgroundKey)
             prefs.saveMuted(prefsObj?.optBoolean("muted", defaults.muted) ?: defaults.muted)
             prefs.saveChartEx(prefsObj?.optStringOrDefault("chartEx", defaults.chartEx) ?: defaults.chartEx)
 

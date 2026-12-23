@@ -91,8 +91,163 @@ val AccentPresets = listOf(
         darkOnAccent = Color(0xFF0B0E11),
         lightAccent = Color(0xFF374151),
         lightOnAccent = Color(0xFFFFFFFF)
+    ),
+    AccentPreset(
+        key = "amber",
+        label = "Amber",
+        darkAccent = Color(0xFFD8A646),
+        darkOnAccent = Color(0xFF1A1204),
+        lightAccent = Color(0xFFA97614),
+        lightOnAccent = Color(0xFFFFFFFF)
     )
 )
 
 fun accentPresetOf(key: String?): AccentPreset =
     AccentPresets.firstOrNull { it.key == key } ?: AccentPresets.first()
+
+data class SurfaceSet(
+    val bg: Color,
+    val surface: Color,
+    val surface2: Color,
+    val surface3: Color,
+    val line: Color
+)
+
+data class BackgroundPreset(
+    val key: String,
+    val label: String,
+    val dark: SurfaceSet,
+    val light: SurfaceSet
+)
+
+val BackgroundPresets = listOf(
+    BackgroundPreset(
+        key = "default",
+        label = "Default",
+        dark = SurfaceSet(
+            bg = Color(0xFF090B0D),
+            surface = Color(0xFF121519),
+            surface2 = Color(0xFF191E24),
+            surface3 = Color(0xFF222830),
+            line = Color(0xFF232932)
+        ),
+        light = SurfaceSet(
+            bg = Color(0xFFF3F5F8),
+            surface = Color(0xFFFFFFFF),
+            surface2 = Color(0xFFEEF1F5),
+            surface3 = Color(0xFFE2E6EC),
+            line = Color(0xFFDCE1E8)
+        )
+    ),
+    BackgroundPreset(
+        key = "navy",
+        label = "Navy",
+        dark = SurfaceSet(
+            bg = Color(0xFF060814),
+            surface = Color(0xFF0D1020),
+            surface2 = Color(0xFF141829),
+            surface3 = Color(0xFF1D2236),
+            line = Color(0xFF222840)
+        ),
+        light = SurfaceSet(
+            bg = Color(0xFFEEF3F8),
+            surface = Color(0xFFFFFFFF),
+            surface2 = Color(0xFFE6EDF4),
+            surface3 = Color(0xFFDAE3ED),
+            line = Color(0xFFD3DDE8)
+        )
+    ),
+    BackgroundPreset(
+        key = "charcoal",
+        label = "Charcoal",
+        dark = SurfaceSet(
+            bg = Color(0xFF131313),
+            surface = Color(0xFF1B1B1B),
+            surface2 = Color(0xFF222222),
+            surface3 = Color(0xFF2C2C2C),
+            line = Color(0xFF303030)
+        ),
+        light = SurfaceSet(
+            bg = Color(0xFFF2F2F2),
+            surface = Color(0xFFFFFFFF),
+            surface2 = Color(0xFFEAEAEA),
+            surface3 = Color(0xFFDDDDDD),
+            line = Color(0xFFD6D6D6)
+        )
+    ),
+    BackgroundPreset(
+        key = "black",
+        label = "Black",
+        dark = SurfaceSet(
+            bg = Color(0xFF000000),
+            surface = Color(0xFF0A0A0A),
+            surface2 = Color(0xFF121212),
+            surface3 = Color(0xFF1C1C1C),
+            line = Color(0xFF222222)
+        ),
+        light = SurfaceSet(
+            bg = Color(0xFFFFFFFF),
+            surface = Color(0xFFF6F7F8),
+            surface2 = Color(0xFFEEF0F2),
+            surface3 = Color(0xFFE3E6E9),
+            line = Color(0xFFDDE0E4)
+        )
+    ),
+    BackgroundPreset(
+        key = "slate",
+        label = "Slate",
+        dark = SurfaceSet(
+            bg = Color(0xFF0D1117),
+            surface = Color(0xFF151B23),
+            surface2 = Color(0xFF1C232D),
+            surface3 = Color(0xFF262F3B),
+            line = Color(0xFF2A3340)
+        ),
+        light = SurfaceSet(
+            bg = Color(0xFFEFF2F6),
+            surface = Color(0xFFFFFFFF),
+            surface2 = Color(0xFFE7ECF2),
+            surface3 = Color(0xFFDBE2EA),
+            line = Color(0xFFD4DCE5)
+        )
+    ),
+    BackgroundPreset(
+        key = "forest",
+        label = "Forest",
+        dark = SurfaceSet(
+            bg = Color(0xFF07100C),
+            surface = Color(0xFF0D1913),
+            surface2 = Color(0xFF13231B),
+            surface3 = Color(0xFF1B2F25),
+            line = Color(0xFF1F3429)
+        ),
+        light = SurfaceSet(
+            bg = Color(0xFFEEF5F0),
+            surface = Color(0xFFFFFFFF),
+            surface2 = Color(0xFFE5EFE8),
+            surface3 = Color(0xFFD9E7DE),
+            line = Color(0xFFD1E0D6)
+        )
+    ),
+    BackgroundPreset(
+        key = "plum",
+        label = "Plum",
+        dark = SurfaceSet(
+            bg = Color(0xFF0F0A12),
+            surface = Color(0xFF171019),
+            surface2 = Color(0xFF1F1623),
+            surface3 = Color(0xFF291E2F),
+            line = Color(0xFF2D2234)
+        ),
+        light = SurfaceSet(
+            bg = Color(0xFFF7F0F4),
+            surface = Color(0xFFFFFFFF),
+            surface2 = Color(0xFFF0E6EC),
+            surface3 = Color(0xFFE6D8E0),
+            line = Color(0xFFE0D0DA)
+        )
+    )
+)
+
+fun backgroundPresetOf(key: String?): BackgroundPreset =
+    BackgroundPresets.firstOrNull { it.key == key } ?: BackgroundPresets.first()

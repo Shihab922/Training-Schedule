@@ -18,7 +18,9 @@ enum class AppTab(val code: String) {
 data class SavedTimer(
     val endMillis: Long,
     val totalSeconds: Int,
-    val label: String
+    val label: String,
+    val paused: Boolean = false,
+    val remainingMillis: Long = 0L
 )
 
 data class AppPrefsSnapshot(
@@ -27,9 +29,11 @@ data class AppPrefsSnapshot(
     val tab: AppTab = AppTab.TRAIN,
     val isDark: Boolean = true,
     val accentKey: String = "green",
+    val backgroundKey: String = "default",
     val muted: Boolean = false,
     val chartEx: String = "",
-    val profile: NutritionProfile = NutritionProfile()
+    val profile: NutritionProfile = NutritionProfile(),
+    val warmupsEnabled: Boolean = true
 )
 
 class PreferencesManager(context: Context) {
@@ -42,8 +46,10 @@ class PreferencesManager(context: Context) {
         val tab = AppTab.fromCode(prefs.getString(KEY_TAB, AppTab.TRAIN.code))
         val isDark = prefs.getString(KEY_THEME, "dark") != "light"
         val accentKey = prefs.getString(KEY_ACCENT, "green") ?: "green"
+        val backgroundKey = prefs.getString(KEY_BG, "default") ?: "default"
         val muted = prefs.getBoolean(KEY_MUTED, false)
         val chartEx = prefs.getString(KEY_CHART_EX, "") ?: ""
+        val warmupsEnabled = prefs.getBoolean(KEY_WARMUPS_ENABLED, true)
 
         val profile = NutritionProfile(
             age = prefs.getString(KEY_P_AGE, "26") ?: "26",
@@ -63,9 +69,11 @@ class PreferencesManager(context: Context) {
             tab = tab,
             isDark = isDark,
             accentKey = accentKey,
+            backgroundKey = backgroundKey,
             muted = muted,
             chartEx = chartEx,
-            profile = profile
+            profile = profile,
+            warmupsEnabled = warmupsEnabled
         )
     }
 
@@ -74,8 +82,10 @@ class PreferencesManager(context: Context) {
     fun saveTab(tab: AppTab) = prefs.edit().putString(KEY_TAB, tab.code).apply()
     fun saveTheme(isDark: Boolean) = prefs.edit().putString(KEY_THEME, if (isDark) "dark" else "light").apply()
     fun saveAccent(key: String) = prefs.edit().putString(KEY_ACCENT, key).apply()
+    fun saveBackground(key: String) = prefs.edit().putString(KEY_BG, key).apply()
     fun saveMuted(muted: Boolean) = prefs.edit().putBoolean(KEY_MUTED, muted).apply()
     fun saveChartEx(ex: String) = prefs.edit().putString(KEY_CHART_EX, ex).apply()
+    fun saveWarmupsEnabled(enabled: Boolean) = prefs.edit().putBoolean(KEY_WARMUPS_ENABLED, enabled).apply()
 
     fun saveProfile(profile: NutritionProfile) {
         prefs.edit()
@@ -98,23 +108,60 @@ class PreferencesManager(context: Context) {
                 .remove(KEY_TIMER_END)
                 .remove(KEY_TIMER_TOTAL)
                 .remove(KEY_TIMER_LABEL)
+                .remove(KEY_TIMER_PAUSED)
+                .remove(KEY_TIMER_REMAINING)
                 .apply()
         } else {
             prefs.edit()
                 .putLong(KEY_TIMER_END, timer.endMillis)
                 .putInt(KEY_TIMER_TOTAL, timer.totalSeconds)
                 .putString(KEY_TIMER_LABEL, timer.label)
+                .putBoolean(KEY_TIMER_PAUSED, timer.paused)
+                .putLong(KEY_TIMER_REMAINING, timer.remainingMillis)
                 .apply()
         }
     }
 
     fun loadTimer(): SavedTimer? {
-        val end = prefs.getLong(KEY_TIMER_END, 0L)
-        if (end <= System.currentTimeMillis()) return null
         val total = prefs.getInt(KEY_TIMER_TOTAL, 0)
         val label = prefs.getString(KEY_TIMER_LABEL, "Rest") ?: "Rest"
-        return SavedTimer(endMillis = end, totalSeconds = total, label = label)
+        val paused = prefs.getBoolean(KEY_TIMER_PAUSED, false)
+        if (paused) {
+            val remaining = prefs.getLong(KEY_TIMER_REMAINING, 0L)
+            if (remaining <= 0L) return null
+            return SavedTimer(
+                endMillis = 0L,
+                totalSeconds = total,
+                label = label,
+                paused = true,
+                remainingMillis = remaining
+            )
+        }
+        val end = prefs.getLong(KEY_TIMER_END, 0L)
+        if (end <= System.currentTimeMillis()) return null
+        return SavedTimer(
+            endMillis = end,
+            totalSeconds = total,
+            label = label,
+            paused = false,
+            remainingMillis = 0L
+        )
     }
+
+    fun saveWorkoutStartMillis(week: Int, day: Int, startMillis: Long) {
+        val key = workoutStartKey(week, day)
+        if (startMillis <= 0L) {
+            prefs.edit().remove(key).apply()
+        } else {
+            prefs.edit().putLong(key, startMillis).apply()
+        }
+    }
+
+    fun loadWorkoutStartMillis(week: Int, day: Int): Long =
+        prefs.getLong(workoutStartKey(week, day), 0L)
+
+    private fun workoutStartKey(week: Int, day: Int): String =
+        "workout_start_w${week}_d${day}"
 
     fun saveLastExportMillis(millis: Long) =
         prefs.edit().putLong(KEY_LAST_EXPORT_MILLIS, millis).apply()
@@ -128,6 +175,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_TAB = "tab"
         private const val KEY_THEME = "theme"
         private const val KEY_ACCENT = "accent"
+        private const val KEY_BG = "bgKey"
         private const val KEY_MUTED = "muted"
         private const val KEY_CHART_EX = "chart_ex"
 
@@ -145,7 +193,10 @@ class PreferencesManager(context: Context) {
         private const val KEY_TIMER_END = "timer_end"
         private const val KEY_TIMER_TOTAL = "timer_total"
         private const val KEY_TIMER_LABEL = "timer_label"
+        private const val KEY_TIMER_PAUSED = "timer_paused"
+        private const val KEY_TIMER_REMAINING = "timer_remaining"
 
         private const val KEY_LAST_EXPORT_MILLIS = "last_export_millis"
+        private const val KEY_WARMUPS_ENABLED = "warmups_enabled"
     }
 }

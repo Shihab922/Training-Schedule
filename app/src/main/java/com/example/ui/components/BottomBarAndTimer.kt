@@ -110,11 +110,59 @@ private val navItems = listOf(
 
 private val PillShape = RoundedCornerShape(32.dp)
 private val NavItemGap = 2.dp
-private val BlobSize = 48.dp
+private val BlobVerticalInset = 5.dp
+private val BlobHorizontalInset = 6.dp
+private val BlobMinLabelSidePadding = 12.dp
 private val BlobBorderColor = Color.White.copy(alpha = 0.12f)
 private val LeadingEdgeSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 650f)
 private val TrailingEdgeSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 260f)
 private val PressSpringSpec = spring<Float>(dampingRatio = 0.7f, stiffness = 500f)
+
+private fun blobBoundsForCell(
+    cellIndex: Int,
+    slotWidth: Float,
+    step: Float,
+    insetH: Float,
+    minSidePad: Float,
+    labelWidthsPx: FloatArray
+): Pair<Float, Float> {
+    val cellCenter = cellIndex * step + slotWidth * 0.5f
+    val baseWidth = (slotWidth - insetH * 2f).coerceAtLeast(0f)
+    val labelW = if (cellIndex in labelWidthsPx.indices) labelWidthsPx[cellIndex] else 0f
+    val minWidth = labelW + minSidePad * 2f
+    val width = maxOf(baseWidth, minWidth)
+    return (cellCenter - width * 0.5f) to (cellCenter + width * 0.5f)
+}
+
+private fun interpolateCellEdge(
+    pos: Float,
+    isRight: Boolean,
+    count: Int,
+    slotWidth: Float,
+    step: Float,
+    insetH: Float,
+    minSidePad: Float,
+    labelWidthsPx: FloatArray
+): Float {
+    val clampedIndex = pos.toInt().coerceIn(0, count - 1)
+    if (pos <= 0f) {
+        val (l0, r0) = blobBoundsForCell(0, slotWidth, step, insetH, minSidePad, labelWidthsPx)
+        return (if (isRight) r0 else l0) + pos * step
+    }
+    if (pos >= (count - 1).toFloat()) {
+        val last = count - 1
+        val (lL, rL) = blobBoundsForCell(last, slotWidth, step, insetH, minSidePad, labelWidthsPx)
+        return (if (isRight) rL else lL) + (pos - last) * step
+    }
+    val i0 = clampedIndex
+    val i1 = (i0 + 1).coerceAtMost(count - 1)
+    val frac = pos - i0
+    val (l0, r0) = blobBoundsForCell(i0, slotWidth, step, insetH, minSidePad, labelWidthsPx)
+    val (l1, r1) = blobBoundsForCell(i1, slotWidth, step, insetH, minSidePad, labelWidthsPx)
+    val v0 = if (isRight) r0 else l0
+    val v1 = if (isRight) r1 else l1
+    return v0 + (v1 - v0) * frac
+}
 
 @Composable
 private fun rememberAnimationsDisabled(): Boolean {
@@ -151,6 +199,7 @@ fun BottomBarAndTimer(
 
     val pressedStates = remember { mutableStateListOf(false, false, false, false) }
     val anyPressed = pressedStates.any { it }
+    val labelWidthsPx = remember { FloatArray(navItems.size) }
 
     LaunchedEffect(selectedIndex, animationsDisabled) {
         val target = selectedIndex.toFloat()
@@ -222,24 +271,45 @@ fun BottomBarAndTimer(
                         .fillMaxSize()
                         .drawBehind {
                             val count = navItems.size
-                            if (count <= 0 || size.width <= 0f) return@drawBehind
+                            if (count <= 0 || size.width <= 0f || size.height <= 0f) return@drawBehind
                             val gapPx = NavItemGap.toPx()
-                            val blobSizePx = BlobSize.toPx()
+                            val insetHPx = BlobHorizontalInset.toPx()
+                            val insetVPx = BlobVerticalInset.toPx()
+                            val minSidePadPx = BlobMinLabelSidePadding.toPx()
                             val slotWidth = (size.width - gapPx * (count - 1)) / count
                             val step = slotWidth + gapPx
 
-                            val lEdge = leftEdge.value.coerceIn(-0.15f, (count - 1) + 0.15f)
-                            val rEdge = rightEdge.value.coerceIn(-0.15f, (count - 1) + 0.15f)
-                            val minEdge = minOf(lEdge, rEdge)
-                            val maxEdge = maxOf(lEdge, rEdge)
+                            val lPos = leftEdge.value
+                            val rPos = rightEdge.value
+                            val minPos = minOf(lPos, rPos)
+                            val maxPos = maxOf(lPos, rPos)
 
-                            val rawLeft = minEdge * step + slotWidth * 0.5f - blobSizePx * 0.5f
-                            val rawRight = maxEdge * step + slotWidth * 0.5f + blobSizePx * 0.5f
+                            val rawLeft = interpolateCellEdge(
+                                pos = minPos,
+                                isRight = false,
+                                count = count,
+                                slotWidth = slotWidth,
+                                step = step,
+                                insetH = insetHPx,
+                                minSidePad = minSidePadPx,
+                                labelWidthsPx = labelWidthsPx
+                            )
+                            val rawRight = interpolateCellEdge(
+                                pos = maxPos,
+                                isRight = true,
+                                count = count,
+                                slotWidth = slotWidth,
+                                step = step,
+                                insetH = insetHPx,
+                                minSidePad = minSidePadPx,
+                                labelWidthsPx = labelWidthsPx
+                            )
+                            val blobH = (size.height - insetVPx * 2f).coerceAtLeast(0f)
                             val scale = pressScale.value
                             val centerX = (rawLeft + rawRight) * 0.5f
                             val centerY = size.height * 0.5f
-                            val halfW = (rawRight - rawLeft) * 0.5f * scale
-                            val halfH = blobSizePx * 0.5f * scale
+                            val halfW = ((rawRight - rawLeft) * 0.5f * scale).coerceAtLeast(0f)
+                            val halfH = (blobH * 0.5f * scale).coerceAtLeast(0f)
 
                             val boost = pressFillBoost.value.coerceIn(0f, 1f)
                             val fillAlpha = blobBaseAlpha + (blobPressedAlpha - blobBaseAlpha) * boost
@@ -341,7 +411,10 @@ fun BottomBarAndTimer(
                                     color = contentColor,
                                     maxLines = 1,
                                     softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { result ->
+                                        labelWidthsPx[index] = result.size.width.toFloat()
+                                    }
                                 )
                             }
                         }

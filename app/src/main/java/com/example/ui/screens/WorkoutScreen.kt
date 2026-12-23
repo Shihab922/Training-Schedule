@@ -90,6 +90,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private val quickRestSeconds = listOf(30, 60, 90, 120, 180)
+private val shape16 = RoundedCornerShape(16.dp)
 private val shape12 = RoundedCornerShape(12.dp)
 private val shape11 = RoundedCornerShape(11.dp)
 private val shape10 = RoundedCornerShape(10.dp)
@@ -642,38 +643,54 @@ private fun ExerciseCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 14.dp)
+                    .padding(bottom = 14.dp)
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
                 ) {
                     val chipMaxWidth = maxWidth
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        ActionPill(
-                            label = "Rest ${exercise.rest}s",
-                            onClick = null,
-                            modifier = Modifier.widthIn(max = chipMaxWidth)
-                        )
-                        ActionPill(
-                            label = "Form",
-                            onClick = onOpenForm,
-                            modifier = Modifier.widthIn(max = chipMaxWidth)
-                        )
-                        if (model.prevWeek != null && !model.prevBestKg.isNullOrBlank()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             ActionPill(
-                                label = "Wk ${model.prevWeek}: ${model.prevBestKg}kg",
-                                bg = tokens.restSoft,
-                                fg = tokens.rest,
-                                borderColor = tokens.rest.copy(alpha = 0.3f),
-                                onClick = onCopyPrevious,
+                                label = "Rest ${exercise.rest}s",
+                                onClick = null,
                                 modifier = Modifier.widthIn(max = chipMaxWidth)
                             )
+                            ActionPill(
+                                label = "Form",
+                                onClick = onOpenForm,
+                                modifier = Modifier.widthIn(max = chipMaxWidth)
+                            )
+                            if (model.prevWeek != null && !model.prevBestKg.isNullOrBlank()) {
+                                ActionPill(
+                                    label = "Wk ${model.prevWeek}: ${model.prevBestKg}kg",
+                                    bg = tokens.restSoft,
+                                    fg = tokens.rest,
+                                    borderColor = tokens.rest.copy(alpha = 0.3f),
+                                    onClick = onCopyPrevious,
+                                    modifier = Modifier.widthIn(max = chipMaxWidth)
+                                )
+                            }
+                            if (!model.firstSetWeight.isNullOrBlank()) {
+                                ActionPill(
+                                    label = "Fill down ${model.firstSetWeight} kg",
+                                    bg = tokens.accentSoft,
+                                    fg = tokens.accent,
+                                    borderColor = tokens.accent.copy(alpha = 0.3f),
+                                    onClick = onFillDown,
+                                    modifier = Modifier.widthIn(max = chipMaxWidth)
+                                )
+                            }
                         }
                         if (model.suggestion != null) {
                             val s = model.suggestion
@@ -683,26 +700,16 @@ private fun ExerciseCard(
                                 fg = if (s.isHold) tokens.muted else tokens.accent,
                                 borderColor = if (s.isHold) tokens.cardBorder else tokens.accent.copy(alpha = 0.35f),
                                 onClick = s.weightText?.let { wt -> { onApplySuggestion(wt) } },
+                                contentAlignment = Alignment.CenterStart,
                                 modifier = Modifier
-                                    .widthIn(max = chipMaxWidth)
+                                    .fillMaxWidth()
                                     .testTag("suggestion_chip")
-                            )
-                        }
-                        if (!model.firstSetWeight.isNullOrBlank()) {
-                            ActionPill(
-                                label = "Fill down ${model.firstSetWeight} kg",
-                                bg = tokens.accentSoft,
-                                fg = tokens.accent,
-                                borderColor = tokens.accent.copy(alpha = 0.3f),
-                                onClick = onFillDown,
-                                modifier = Modifier.widthIn(max = chipMaxWidth)
                             )
                         }
                     }
                 }
 
                 if (muscle != null) {
-                    Spacer(Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -727,7 +734,7 @@ private fun ExerciseCard(
                 }
 
                 if (exercise.note.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
+                    if (muscle != null) Spacer(Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -744,7 +751,9 @@ private fun ExerciseCard(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                if (muscle != null || exercise.note.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                }
 
                 if (model.warmupRows.isNotEmpty()) {
                     Row(
@@ -906,6 +915,7 @@ private fun ActionPill(
     bg: Color? = null,
     fg: Color? = null,
     borderColor: Color? = null,
+    contentAlignment: Alignment = Alignment.Center,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
@@ -915,18 +925,18 @@ private fun ActionPill(
     val resolvedBorder = borderColor ?: tokens.cardBorder
 
     Box(
-        contentAlignment = Alignment.Center,
+        contentAlignment = contentAlignment,
         modifier = modifier
-            .then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)
-            .clip(GlassChipShape)
+            .height(32.dp)
+            .clip(shape16)
             .background(resolvedBg)
-            .border(1.dp, resolvedBorder, GlassChipShape)
+            .border(1.dp, resolvedBorder, shape16)
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp)
     ) {
         Text(
             text = label,
-            fontSize = 11.5.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             color = resolvedFg,
             maxLines = 1,

@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,7 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -65,7 +71,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.AnalyticsEngine
 import com.example.data.BenchmarkEntity
+import com.example.data.BodyweightAnalytics
+import com.example.data.ProgressionEngine
 import com.example.data.WeightEntryEntity
 import com.example.ui.theme.AccentPresets
 import com.example.ui.theme.AppTheme
@@ -111,20 +120,28 @@ fun BodyScreen(
     backgroundKey: String = "default",
     muted: Boolean,
     warmupsEnabled: Boolean = true,
+    autoRestEnabled: Boolean = true,
+    profileHeightCm: String = "",
+    profileWeightKg: String = "",
+    bodyweightAnalytics: BodyweightAnalytics? = null,
     weights: List<WeightEntryEntity>,
     benchmarks: List<BenchmarkEntity>,
     onToggleTheme: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleWarmups: () -> Unit = {},
+    onToggleAutoRest: () -> Unit = {},
     onSelectAccent: (String) -> Unit,
     onSelectBackground: (String) -> Unit = {},
     onSaveWeight: (String, String) -> Unit,
     onDeleteWeight: (Long) -> Unit,
+    onSyncLatestWeight: () -> Unit = {},
     onSaveBenchmark: (String, String, String, String, String) -> Unit,
     onDeleteBenchmark: (Long) -> Unit,
     lastExportMillis: Long = 0L,
     onExportBackup: (Uri) -> Unit = {},
     onImportBackup: (Uri) -> Unit = {},
+    onExportCsv: (Uri) -> Unit = {},
+    onCleanEmptyLogs: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val tokens = AppTheme.tokens
@@ -145,6 +162,12 @@ fun BodyScreen(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) onExportBackup(uri)
+    }
+
+    val csvExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) onExportCsv(uri)
     }
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -360,6 +383,53 @@ fun BodyScreen(
 
                     HorizontalDivider(color = tokens.line, thickness = 1.dp)
 
+                    // Auto rest timer toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Auto rest timer",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.fg
+                            )
+                            Text(
+                                text = "Start countdown after checking a working set",
+                                fontSize = 11.sp,
+                                color = tokens.muted
+                            )
+                        }
+                        Surface(
+                            color = if (autoRestEnabled) tokens.accentSoft else tokens.surface2,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (autoRestEnabled) tokens.accent else tokens.line),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onToggleAutoRest() }
+                                .testTag("auto_rest_toggle_button")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    text = if (autoRestEnabled) "On" else "Off",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (autoRestEnabled) tokens.accent else tokens.fg
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = tokens.line, thickness = 1.dp)
+
                     val selectedAccent = accentPresetOf(accentKey)
                     ColorSettingRow(
                         title = "Accent color",
@@ -427,7 +497,7 @@ fun BodyScreen(
                             .height(44.dp)
                             .testTag("backup_export_button")
                     ) {
-                        Text("Export", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Export JSON", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
                     Button(
                         onClick = { showRestoreDialog = true },
@@ -442,7 +512,45 @@ fun BodyScreen(
                             .height(44.dp)
                             .testTag("backup_import_button")
                     ) {
-                        Text("Import", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Import JSON", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = {
+                            csvExportLauncher.launch("aurum-workout-logs-${todayIsoDate()}.csv")
+                        },
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.chipBg,
+                            contentColor = tokens.fg
+                        ),
+                        border = BorderStroke(1.dp, tokens.cardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .testTag("export_csv_button")
+                    ) {
+                        Text("Export CSV", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = onCleanEmptyLogs,
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.chipBg,
+                            contentColor = tokens.muted
+                        ),
+                        border = BorderStroke(1.dp, tokens.cardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .testTag("clean_empty_logs_button")
+                    ) {
+                        Text("Clean Empty", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -500,6 +608,73 @@ fun BodyScreen(
                             .testTag("save_bodyweight_button")
                     ) {
                         Text("Save Bodyweight", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    val latestWeight = weights.firstOrNull()?.kg
+                    val showSync = !latestWeight.isNullOrBlank() && latestWeight.trim() != profileWeightKg.trim()
+                    if (bodyweightAnalytics?.latest7DayAvgKg != null || showSync) {
+                        Spacer(Modifier.height(10.dp))
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(GlassChipShape)
+                                .background(tokens.chipBg)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                bodyweightAnalytics?.latest7DayAvgKg?.let { avg ->
+                                    Text(
+                                        text = "7d avg: ${ProgressionEngine.formatKg(avg)} kg",
+                                        fontFamily = IbmPlexMono,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.fg
+                                    )
+                                }
+                                bodyweightAnalytics?.weeklyRateKg?.let { rate ->
+                                    val sign = if (rate > 0) "+" else ""
+                                    Text(
+                                        text = "$sign${String.format(Locale.US, "%.2f", rate)} kg/wk",
+                                        fontFamily = IbmPlexMono,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.accent
+                                    )
+                                }
+                            }
+                            bodyweightAnalytics?.calorieSuggestion?.let { note ->
+                                Text(
+                                    text = note,
+                                    fontSize = 11.sp,
+                                    color = tokens.muted
+                                )
+                            }
+                            if (showSync) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(GlassChipShape)
+                                        .background(tokens.accentSoft)
+                                        .border(1.dp, tokens.accent.copy(alpha = 0.4f), GlassChipShape)
+                                        .clickable { onSyncLatestWeight() }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        .testTag("sync_latest_weight_body")
+                                ) {
+                                    Text(
+                                        text = "Sync $latestWeight kg to Targets",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.accent
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (weights.isNotEmpty()) {
@@ -616,6 +791,66 @@ fun BodyScreen(
                             .testTag("log_benchmark_button")
                     ) {
                         Text("Log Benchmark Test", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    val latestWaist = benchmarks.firstOrNull { it.waist.isNotBlank() }?.waist
+                    val whtr = remember(latestWaist, profileHeightCm) {
+                        AnalyticsEngine.waistToHeightRatio(latestWaist, profileHeightCm)
+                    }
+                    val pullSpark = remember(benchmarks) { AnalyticsEngine.benchmarkSparkPoints(benchmarks) { it.pullUps } }
+                    val pushSpark = remember(benchmarks) { AnalyticsEngine.benchmarkSparkPoints(benchmarks) { it.pushUps } }
+                    val plankSpark = remember(benchmarks) { AnalyticsEngine.benchmarkSparkPoints(benchmarks) { it.plank } }
+                    val waistSpark = remember(benchmarks) { AnalyticsEngine.benchmarkSparkPoints(benchmarks) { it.waist } }
+
+                    if (whtr != null || pullSpark.size >= 2 || pushSpark.size >= 2 || plankSpark.size >= 2 || waistSpark.size >= 2) {
+                        Spacer(Modifier.height(10.dp))
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(GlassChipShape)
+                                .background(tokens.chipBg)
+                                .padding(10.dp)
+                        ) {
+                            if (whtr != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Waist-to-Height Ratio",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.muted
+                                    )
+                                    Text(
+                                        text = "${String.format(Locale.US, "%.2f", whtr.ratio)} · ${whtr.label}",
+                                        fontFamily = IbmPlexMono,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.accent,
+                                        modifier = Modifier.testTag("whtr_value")
+                                    )
+                                }
+                            }
+                            if (pullSpark.size >= 2 || pushSpark.size >= 2 || plankSpark.size >= 2 || waistSpark.size >= 2) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (pullSpark.size >= 2) SparkTile("Pull-ups", pullSpark, Modifier.weight(1f))
+                                    if (pushSpark.size >= 2) SparkTile("Push-ups", pushSpark, Modifier.weight(1f))
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (plankSpark.size >= 2) SparkTile("Plank (s)", plankSpark, Modifier.weight(1f))
+                                    if (waistSpark.size >= 2) SparkTile("Waist (cm)", waistSpark, Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
 
                     if (benchmarks.isNotEmpty()) {
@@ -974,5 +1209,73 @@ private fun DeleteSmallButton(onClick: () -> Unit) {
             color = tokens.danger,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
         )
+    }
+}
+
+@Composable
+private fun SparkTile(
+    label: String,
+    values: List<Double>,
+    modifier: Modifier = Modifier
+) {
+    val tokens = AppTheme.tokens
+    val lineColor = tokens.accent
+    val latest = values.lastOrNull() ?: 0.0
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(tokens.surface2.copy(alpha = 0.6f))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = tokens.muted,
+                maxLines = 1
+            )
+            Text(
+                text = ProgressionEngine.formatKg(latest),
+                fontFamily = IbmPlexMono,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = tokens.fg
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+        ) {
+            if (values.size < 2) return@Canvas
+            val minV = values.minOrNull() ?: 0.0
+            val maxV = values.maxOrNull() ?: 1.0
+            val range = (maxV - minV).takeIf { it > 0.0001 } ?: 1.0
+            val path = Path()
+            values.forEachIndexed { idx, v ->
+                val x = (idx.toFloat() / (values.size - 1).toFloat()) * size.width
+                val normY = ((v - minV) / range).toFloat()
+                val y = size.height - normY * (size.height - 4f) - 2f
+                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(
+                path = path,
+                color = lineColor,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            val lastX = size.width
+            val lastY = size.height - (((values.last() - minV) / range).toFloat()) * (size.height - 4f) - 2f
+            drawCircle(
+                color = lineColor,
+                radius = 2.5.dp.toPx(),
+                center = Offset(lastX, lastY)
+            )
+        }
     }
 }

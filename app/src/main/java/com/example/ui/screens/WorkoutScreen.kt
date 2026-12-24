@@ -81,6 +81,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ExerciseDef
+import com.example.data.ExerciseInputMode
 import com.example.data.ExerciseType
 import com.example.data.ProgressionEngine
 import com.example.data.TrainingProgramData
@@ -139,10 +140,15 @@ fun WorkoutScreen(
     onAddCustomLift: () -> Unit,
     onAddCustomCardio: () -> Unit,
     onResetCustomDay: () -> Unit,
+    onToggleUnit: (String) -> Unit = {},
+    onSwapExercise: (Int, String) -> Unit = { _, _ -> },
+    onOpenSummary: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val tokens = AppTheme.tokens
     val context = LocalContext.current
+    var plateCalcModel by remember { mutableStateOf<ExerciseCardModel?>(null) }
+    var swapModel by remember { mutableStateOf<ExerciseCardModel?>(null) }
 
     LazyColumn(
         contentPadding = contentPadding,
@@ -158,7 +164,8 @@ fun WorkoutScreen(
                 subtitle = daySubtitle,
                 editing = editing,
                 summary = summary,
-                onToggleEdit = onToggleEdit
+                onToggleEdit = onToggleEdit,
+                onOpenSummary = onOpenSummary
             )
         }
 
@@ -233,12 +240,37 @@ fun WorkoutScreen(
                             onWeightChange = { s, v -> onWeightChange(model.exercise.name, s, v) },
                             onRepsChange = { s, v -> onRepsChange(model.exercise.name, s, v) },
                             onToggleDone = { s -> onToggleDone(model.exercise.name, s, model.exercise.rest) },
-                            onRirSelect = { s, r -> onRirSelect(model.exercise.name, s, r) }
+                            onRirSelect = { s, r -> onRirSelect(model.exercise.name, s, r) },
+                            onToggleUnit = { onToggleUnit(model.exercise.name) },
+                            onOpenPlates = { plateCalcModel = model },
+                            onOpenSwap = { swapModel = model },
+                            onStartHoldTimer = { sec -> onQuickRest(sec) }
                         )
                     }
                 }
             }
         }
+    }
+
+    plateCalcModel?.let { m ->
+        val firstKg = TrainingProgramData.parseNum(m.rows.firstOrNull()?.weight)?.let {
+            com.example.data.ExerciseIntelligence.toKg(it, m.unit)
+        } ?: 60.0
+        PlateCalculatorDialog(
+            exerciseName = m.exercise.name,
+            initialWeightKg = firstKg,
+            unit = m.unit,
+            onDismiss = { plateCalcModel = null }
+        )
+    }
+
+    swapModel?.let { m ->
+        SwapExerciseDialog(
+            currentExercise = m.exercise,
+            swappedFromName = m.swappedFromName,
+            onSelectSwap = { nextName -> onSwapExercise(m.slotIndex, nextName) },
+            onDismiss = { swapModel = null }
+        )
     }
 }
 
@@ -248,7 +280,8 @@ private fun WorkoutSummaryCard(
     subtitle: String,
     editing: Boolean,
     summary: WorkoutSummaryModel,
-    onToggleEdit: () -> Unit
+    onToggleEdit: () -> Unit,
+    onOpenSummary: () -> Unit
 ) {
     val tokens = AppTheme.tokens
     val volumeFormatted = remember(summary.totalVolume) {
@@ -281,23 +314,45 @@ private fun WorkoutSummaryCard(
                     color = tokens.muted
                 )
             }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(GlassChipShape)
-                    .background(tokens.chipBg)
-                    .border(1.dp, tokens.cardBorder, GlassChipShape)
-                    .clickable { onToggleEdit() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                    .testTag("edit_plan_button")
-            ) {
-                Text(
-                    text = if (editing) "Done" else "Edit Plan",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (editing) tokens.accent else tokens.fg
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!editing && summary.doneSets > 0) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(GlassChipShape)
+                            .background(tokens.accentSoft)
+                            .border(1.dp, tokens.accent.copy(alpha = 0.35f), GlassChipShape)
+                            .clickable { onOpenSummary() }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .testTag("workout_summary_button")
+                    ) {
+                        Text(
+                            text = "Summary",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.accent
+                        )
+                    }
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(GlassChipShape)
+                        .background(tokens.chipBg)
+                        .border(1.dp, tokens.cardBorder, GlassChipShape)
+                        .clickable { onToggleEdit() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .testTag("edit_plan_button")
+                ) {
+                    Text(
+                        text = if (editing) "Done" else "Edit Plan",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (editing) tokens.accent else tokens.fg
+                    )
+                }
             }
         }
 
@@ -549,13 +604,24 @@ private fun ExerciseCard(
     onWeightChange: (Int, String) -> Unit,
     onRepsChange: (Int, String) -> Unit,
     onToggleDone: (Int) -> Unit,
-    onRirSelect: (Int, String) -> Unit
+    onRirSelect: (Int, String) -> Unit,
+    onToggleUnit: () -> Unit,
+    onOpenPlates: () -> Unit,
+    onOpenSwap: () -> Unit,
+    onStartHoldTimer: (Int) -> Unit
 ) {
     val tokens = AppTheme.tokens
     val exercise = model.exercise
-    val isTimed = remember(exercise.reps, exercise.note) { ProgressionEngine.isTimedHold(exercise) }
+    val isTimed = model.inputMode == ExerciseInputMode.TIMED
+    val isBodyweight = model.inputMode == ExerciseInputMode.BODYWEIGHT
     val targetRepsLabel = remember(exercise.reps, isTimed) {
         if (isTimed) ProgressionEngine.formatTimedTarget(exercise.reps) else exercise.reps
+    }
+    val holdDefaultSec = remember(exercise.reps, isTimed) {
+        if (!isTimed) 30
+        else ProgressionEngine.parseRepRange(exercise.reps).second.takeIf { it > 0 }
+            ?: ProgressionEngine.parseRepRange(exercise.reps).first.takeIf { it > 0 }
+            ?: 30
     }
     val muscle = remember(exercise.name) { TrainingProgramData.muscleCues[exercise.name] }
     val muscleLabel = remember(muscle) {
@@ -583,16 +649,43 @@ private fun ExerciseCard(
                 .padding(14.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                if (muscleLabel != null) {
-                    Text(
-                        text = muscleLabel,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        color = tokens.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (muscleLabel != null) {
+                        Text(
+                            text = muscleLabel,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = tokens.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                    if (model.prBadge.any) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shape7)
+                                .background(tokens.restSoft)
+                                .border(1.dp, tokens.rest.copy(alpha = 0.45f), shape7)
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .testTag("pr_badge")
+                        ) {
+                            Text(
+                                text = model.prBadge.label,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = tokens.rest,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+                if (muscleLabel != null || model.prBadge.any) {
                     Spacer(Modifier.height(2.dp))
                 }
                 Text(
@@ -602,6 +695,15 @@ private fun ExerciseCard(
                     color = tokens.fg,
                     lineHeight = 21.sp
                 )
+                if (!model.swappedFromName.isNullOrBlank()) {
+                    Text(
+                        text = "Swapped from ${model.swappedFromName} (this session)",
+                        fontSize = 10.5.sp,
+                        color = tokens.rest,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Spacer(Modifier.width(8.dp))
@@ -683,10 +785,55 @@ private fun ExerciseCard(
                                 onClick = onOpenForm,
                                 modifier = Modifier.widthIn(max = chipMaxWidth)
                             )
-                            val prevKgNum = TrainingProgramData.parseNum(model.prevBestKg) ?: 0.0
-                            if (model.prevWeek != null && !model.prevBestKg.isNullOrBlank() && prevKgNum > 0.0) {
+                            if (!isTimed) {
                                 ActionPill(
-                                    label = "Wk ${model.prevWeek}: ${model.prevBestKg}kg",
+                                    label = model.unit.uppercase(Locale.US),
+                                    bg = if (model.unit == "lbs") tokens.accentSoft else tokens.chipBg,
+                                    fg = if (model.unit == "lbs") tokens.accent else tokens.fg,
+                                    borderColor = if (model.unit == "lbs") tokens.accent.copy(alpha = 0.35f) else tokens.cardBorder,
+                                    onClick = onToggleUnit,
+                                    modifier = Modifier
+                                        .widthIn(max = chipMaxWidth)
+                                        .testTag("unit_toggle_pill")
+                                )
+                            }
+                            if (model.isBarbellLike) {
+                                ActionPill(
+                                    label = "Plates",
+                                    onClick = onOpenPlates,
+                                    modifier = Modifier
+                                        .widthIn(max = chipMaxWidth)
+                                        .testTag("plates_pill")
+                                )
+                            }
+                            ActionPill(
+                                label = "Swap",
+                                onClick = onOpenSwap,
+                                modifier = Modifier
+                                    .widthIn(max = chipMaxWidth)
+                                    .testTag("swap_pill")
+                            )
+                            if (isTimed) {
+                                ActionPill(
+                                    label = "Start ${holdDefaultSec}s",
+                                    bg = tokens.accentSoft,
+                                    fg = tokens.accent,
+                                    borderColor = tokens.accent.copy(alpha = 0.35f),
+                                    onClick = { onStartHoldTimer(holdDefaultSec) },
+                                    modifier = Modifier
+                                        .widthIn(max = chipMaxWidth)
+                                        .testTag("hold_timer_pill")
+                                )
+                            }
+                            val prevKgNum = TrainingProgramData.parseNum(model.prevBestKg) ?: 0.0
+                            if (model.prevWeek != null && (!model.prevBestKg.isNullOrBlank() && prevKgNum > 0.0 || model.prevRowTexts.any { it != null })) {
+                                val copyLabel = if (!model.prevBestKg.isNullOrBlank() && prevKgNum > 0.0 && !isTimed) {
+                                    "Copy Wk ${model.prevWeek}: ${model.prevBestKg}kg"
+                                } else {
+                                    "Copy Wk ${model.prevWeek}"
+                                }
+                                ActionPill(
+                                    label = copyLabel,
                                     bg = tokens.restSoft,
                                     fg = tokens.rest,
                                     borderColor = tokens.rest.copy(alpha = 0.3f),
@@ -694,9 +841,9 @@ private fun ExerciseCard(
                                     modifier = Modifier.widthIn(max = chipMaxWidth)
                                 )
                             }
-                            if (!model.firstSetWeight.isNullOrBlank()) {
+                            if (!model.firstSetWeight.isNullOrBlank() && !isTimed) {
                                 ActionPill(
-                                    label = "Fill down ${model.firstSetWeight} kg",
+                                    label = "Fill down ${model.firstSetWeight} ${model.unit}",
                                     bg = tokens.accentSoft,
                                     fg = tokens.accent,
                                     borderColor = tokens.accent.copy(alpha = 0.3f),
@@ -849,20 +996,22 @@ private fun ExerciseCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.width(30.dp)
                     )
+                    if (!isTimed) {
+                        Text(
+                            text = if (isBodyweight) "+WT (${model.unit.uppercase(Locale.US)})" else "WEIGHT (${model.unit.uppercase(Locale.US)})",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.2.sp,
+                            color = tokens.muted,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(0.9f)
+                        )
+                    }
                     Text(
-                        text = "WEIGHT (KG)",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.2.sp,
-                        color = tokens.muted,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(0.85f)
-                    )
-                    Text(
-                        text = if (isTimed) "SEC" else "REPS",
+                        text = if (isTimed) "DURATION (SEC)" else "REPS",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.4.sp,
@@ -871,7 +1020,7 @@ private fun ExerciseCard(
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1.15f)
+                        modifier = Modifier.weight(if (isTimed) 1.6f else 1.1f)
                     )
                     Box(
                         contentAlignment = Alignment.Center,
@@ -896,8 +1045,12 @@ private fun ExerciseCard(
                     model.rows.forEachIndexed { sIdx, row ->
                         SetInputRow(
                             setNumber = sIdx + 1,
-                            repsHint = exercise.reps,
+                            repsHint = if (isTimed) "${holdDefaultSec}s" else exercise.reps,
+                            unit = model.unit,
+                            inputMode = model.inputMode,
                             row = row,
+                            prevText = model.prevRowTexts.getOrNull(sIdx),
+                            warningText = model.outlierWarnings.getOrNull(sIdx),
                             isNext = model.nextSetIndex == sIdx,
                             showRirRow = row.done && model.expandedRirSetIndex == sIdx,
                             onWeightChange = { onWeightChange(sIdx, it) },
@@ -1105,12 +1258,22 @@ private fun WarmupSetRow(
     }
 }
 
+private fun stepWeightValue(current: String, delta: Double): String {
+    val base = TrainingProgramData.parseNum(current) ?: 0.0
+    val next = (base + delta).coerceAtLeast(0.0)
+    return ProgressionEngine.formatKg(next)
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun SetInputRow(
     setNumber: Int,
     repsHint: String,
+    unit: String = "kg",
+    inputMode: ExerciseInputMode = ExerciseInputMode.WEIGHTED,
     row: SetRowState,
+    prevText: String? = null,
+    warningText: String? = null,
     isNext: Boolean,
     showRirRow: Boolean,
     onWeightChange: (String) -> Unit,
@@ -1119,6 +1282,11 @@ private fun SetInputRow(
     onRirSelect: (String) -> Unit
 ) {
     val tokens = AppTheme.tokens
+    val isTimed = inputMode == ExerciseInputMode.TIMED
+    val isBodyweight = inputMode == ExerciseInputMode.BODYWEIGHT
+    val weightPlaceholder = if (isBodyweight) "+$unit" else unit
+    val weightStep = if (unit == "lbs") 5.0 else 2.5
+
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
     var isWeightFocused by remember { mutableStateOf(false) }
@@ -1189,24 +1357,27 @@ private fun SetInputRow(
                 }
             }
 
-            // Weight input
-            SetNumberField(
-                value = row.weight,
-                placeholder = "kg",
-                dimmed = row.done,
-                keyboardType = KeyboardType.Decimal,
-                onValueChange = onWeightChange,
-                modifier = Modifier
-                    .weight(0.85f)
-                    .onFocusChanged { isWeightFocused = it.isFocused }
-            )
+            // Weight input (hidden for TIMED holds)
+            if (!isTimed) {
+                SetNumberField(
+                    value = row.weight,
+                    placeholder = weightPlaceholder,
+                    dimmed = row.done,
+                    keyboardType = KeyboardType.Decimal,
+                    onValueChange = onWeightChange,
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .onFocusChanged { isWeightFocused = it.isFocused }
+                )
+            }
 
-            // Reps input (with -/+ stepper on the NEXT row)
+            // Reps / Duration input (with -/+ stepper on the NEXT row)
+            val repsWeight = if (isTimed) 1.6f else 1.1f
             if (isNext) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.weight(1.15f)
+                    modifier = Modifier.weight(repsWeight)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -1215,7 +1386,10 @@ private fun SetInputRow(
                             .height(44.dp)
                             .clip(GlassInputShape)
                             .background(tokens.inputBg)
-                            .clickable { onRepsChange(stepRepsValue(row.reps, repsHint, -1)) }
+                            .clickable {
+                                val delta = if (isTimed) -5 else -1
+                                onRepsChange(stepRepsValue(row.reps, repsHint, delta))
+                            }
                             .testTag("reps_minus_button_$setNumber")
                     ) {
                         Text(
@@ -1242,7 +1416,10 @@ private fun SetInputRow(
                             .height(44.dp)
                             .clip(GlassInputShape)
                             .background(tokens.inputBg)
-                            .clickable { onRepsChange(stepRepsValue(row.reps, repsHint, 1)) }
+                            .clickable {
+                                val delta = if (isTimed) 5 else 1
+                                onRepsChange(stepRepsValue(row.reps, repsHint, delta))
+                            }
                             .testTag("reps_plus_button_$setNumber")
                     ) {
                         Text(
@@ -1261,7 +1438,7 @@ private fun SetInputRow(
                     keyboardType = KeyboardType.Number,
                     onValueChange = onRepsChange,
                     modifier = Modifier
-                        .weight(1.15f)
+                        .weight(repsWeight)
                         .onFocusChanged { isRepsFocused = it.isFocused }
                 )
             }
@@ -1293,6 +1470,90 @@ private fun SetInputRow(
                             contentDescription = "Set $setNumber completed",
                             tint = tokens.accentFg,
                             modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Inline previous session reference + active NEXT weight stepper + non-blocking outlier guard
+        val showMetaRow = prevText != null || warningText != null || (isNext && !isTimed)
+        if (showMetaRow) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 38.dp, end = 6.dp, top = 2.dp)
+            ) {
+                if (prevText != null) {
+                    Text(
+                        text = prevText,
+                        fontFamily = IbmPlexMono,
+                        fontSize = 10.5.sp,
+                        color = tokens.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("prev_inline_$setNumber")
+                    )
+                }
+                if (isNext && !isTimed) {
+                    val stepLabel = ProgressionEngine.formatKg(weightStep)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(GlassChipShape)
+                            .background(tokens.chipBg)
+                            .border(1.dp, tokens.cardBorder, GlassChipShape)
+                            .clickable { onWeightChange(stepWeightValue(row.weight, -weightStep)) }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("weight_minus_button_$setNumber")
+                    ) {
+                        Text(
+                            text = "\u2212$stepLabel $unit",
+                            fontFamily = IbmPlexMono,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.fg
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(GlassChipShape)
+                            .background(tokens.chipBg)
+                            .border(1.dp, tokens.cardBorder, GlassChipShape)
+                            .clickable { onWeightChange(stepWeightValue(row.weight, weightStep)) }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("weight_plus_button_$setNumber")
+                    ) {
+                        Text(
+                            text = "+$stepLabel $unit",
+                            fontFamily = IbmPlexMono,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.fg
+                        )
+                    }
+                }
+                if (warningText != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(GlassChipShape)
+                            .background(tokens.restSoft)
+                            .border(1.dp, tokens.rest.copy(alpha = 0.35f), GlassChipShape)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .testTag("outlier_warning_$setNumber")
+                    ) {
+                        Text(
+                            text = warningText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.rest,
+                            maxLines = 1
                         )
                     }
                 }

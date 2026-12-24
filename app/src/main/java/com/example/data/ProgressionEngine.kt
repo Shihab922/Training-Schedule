@@ -87,7 +87,9 @@ object ProgressionEngine {
         week: Int,
         previousSets: List<SetLogEntity>
     ): Suggestion? {
-        val workingPrev = previousSets.filter { it.week < week && !isWarmupSet(it.setIndex) }
+        val workingPrev = previousSets.filter {
+            it.week < week && !isWarmupSet(it.setIndex) && it.setType != "warmup"
+        }
         val mostRecentWeek = workingPrev
             .filter { it.done }
             .maxOfOrNull { it.week }
@@ -106,9 +108,16 @@ object ProgressionEngine {
         val phase = TrainingProgramData.phaseOf(week)
         val holdAllowedOnly = phase == 1 || TrainingProgramData.isDeload(week) || phase == 3
         val anyRirZero = doneSets.any { it.rir.trim() == "0" }
+        val allEasyRir = doneSets.isNotEmpty() && doneSets.all {
+            val r = it.rir.trim()
+            r == "2" || r == "3+" || (r.toIntOrNull() ?: 0) >= 2
+        }
         val blockIncrease = holdAllowedOnly || anyRirZero
 
-        val maxWeight = doneSets.maxOfOrNull { TrainingProgramData.parseNum(it.weight) ?: 0.0 } ?: 0.0
+        val maxWeight = doneSets.maxOfOrNull {
+            val raw = TrainingProgramData.parseNum(it.weight) ?: 0.0
+            ExerciseIntelligence.toKg(raw, it.unit)
+        } ?: 0.0
         val allDone = lastSessionSets.all { it.done }
         val parsedReps = doneSets.map { TrainingProgramData.parseNum(it.reps)?.toInt() ?: 0 }
 
@@ -160,6 +169,19 @@ object ProgressionEngine {
             val repLabel = if (low > 0) " × $low" else ""
             return Suggestion(
                 text = "Suggested: $nextStr kg$repLabel",
+                weightKg = nextWeight,
+                weightText = nextStr,
+                isHold = false
+            )
+        }
+
+        // If every set had RIR 2+ in Phase 2, offer +step kg or +1 rep progression cue
+        if (allDone && allEasyRir && low > 0 && parsedReps.all { it >= low }) {
+            val nextWeight = maxWeight + step
+            val nextStr = formatKg(nextWeight)
+            val minReps = parsedReps.minOrNull() ?: low
+            return Suggestion(
+                text = "Suggested: $nextStr kg or ${minReps + 1} reps (RIR 2+)",
                 weightKg = nextWeight,
                 weightText = nextStr,
                 isHold = false

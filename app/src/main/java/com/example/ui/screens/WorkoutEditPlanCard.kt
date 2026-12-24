@@ -30,7 +30,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ExerciseDef
+import com.example.data.ExerciseInputMode
 import com.example.data.ExerciseType
+import com.example.data.MuscleGroup
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.GlassInputShape
 import com.example.ui.theme.IbmPlexMono
@@ -143,6 +151,26 @@ fun WorkoutEditPlanCard(
                                 placeholder = "Rest (s)",
                                 label = "Rest",
                                 keyboardType = KeyboardType.Number,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EditDropdownChip(
+                                label = "Muscle",
+                                valueLabel = MuscleGroup.fromKey(ex.primaryMuscle)?.label ?: "Auto",
+                                options = listOf("" to "Auto") + MuscleGroup.entries.map { it.key to it.label },
+                                onSelect = { m -> onUpdateExercise(idx, ex.copy(primaryMuscle = m)) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            EditDropdownChip(
+                                label = "Mode",
+                                valueLabel = ExerciseInputMode.fromCode(ex.inputMode)?.label ?: "Auto",
+                                options = listOf("" to "Auto") + ExerciseInputMode.entries.map { it.code to it.label },
+                                onSelect = { mode -> onUpdateExercise(idx, ex.copy(inputMode = mode)) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -285,5 +313,61 @@ private fun SmallActionButton(
             color = textColor,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
         )
+    }
+}
+
+@Composable
+private fun EditDropdownChip(
+    label: String,
+    valueLabel: String,
+    options: List<Pair<String, String>>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = AppTheme.tokens
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.muted,
+            modifier = Modifier.padding(bottom = 2.dp, start = 2.dp)
+        )
+        Box {
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clip(GlassInputShape)
+                    .background(tokens.inputBg)
+                    .clickable { expanded = true }
+                    .padding(horizontal = 10.dp)
+            ) {
+                Text(
+                    text = valueLabel,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.fg,
+                    maxLines = 1
+                )
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                containerColor = tokens.surface2
+            ) {
+                options.forEach { (key, display) ->
+                    DropdownMenuItem(
+                        text = { Text(display, color = tokens.fg, fontSize = 13.sp) },
+                        onClick = {
+                            expanded = false
+                            onSelect(key)
+                        }
+                    )
+                }
+            }
+        }
     }
 }

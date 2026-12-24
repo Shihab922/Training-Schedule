@@ -348,29 +348,32 @@ class ProgressionWarmupMigrationTest {
         v1Helper.writableDatabase.close()
         v1Helper.close()
 
-        // Open using Room v2 with MIGRATION_1_2 (no destructive fallback)
-        val v2Db = Room.databaseBuilder(context, TrainingDatabase::class.java, dbName)
-            .addMigrations(TrainingDatabase.MIGRATION_1_2)
+        // Open using Room v3 with MIGRATION_1_2 and MIGRATION_2_3 (no destructive fallback)
+        val v3Db = Room.databaseBuilder(context, TrainingDatabase::class.java, dbName)
+            .addMigrations(TrainingDatabase.MIGRATION_1_2, TrainingDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
         try {
-            val dao = v2Db.trainingDao()
+            val dao = v3Db.trainingDao()
             val logs = dao.getAllSetLogs().sortedBy { it.setIndex }
             assertEquals(2, logs.size)
             assertEquals("72.5", logs[0].weight)
             assertEquals("8", logs[0].reps)
             assertTrue(logs[0].done)
             assertEquals("", logs[0].rir)
+            assertEquals("working", logs[0].setType)
+            assertEquals("kg", logs[0].unit)
             assertEquals(100, logs[1].setIndex)
             assertEquals("", logs[1].rir)
+            assertEquals("warmup", logs[1].setType)
 
             // Confirm writing and reading the new rir column works
             dao.upsertSetLog(logs[0].copy(rir = "2"))
             val updated = dao.getAllSetLogs().first { it.setIndex == 0 }
             assertEquals("2", updated.rir)
         } finally {
-            v2Db.close()
+            v3Db.close()
             context.deleteDatabase(dbName)
             SQLiteDatabase.deleteDatabase(context.getDatabasePath(dbName))
         }

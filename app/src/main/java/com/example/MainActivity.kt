@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AnalyticsEngine
 import com.example.data.AppTab
 import com.example.ui.components.BottomBarAndTimer
 import com.example.ui.components.TopScheduleBar
@@ -56,6 +57,7 @@ import com.example.ui.screens.BodyScreen
 import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.TargetsScreen
 import com.example.ui.screens.WorkoutScreen
+import com.example.ui.screens.WorkoutSummaryModal
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.TrainingScheduleTheme
 import com.example.ui.theme.backgroundPresetOf
@@ -183,7 +185,9 @@ private fun TrainingScheduleApp(
                     state.collapsedKeys,
                     state.warmupsEnabled,
                     state.expandedRirKey,
-                    state.suggestions
+                    state.suggestions,
+                    state.exerciseUnits,
+                    state.sessionSwaps
                 ) {
                     state.buildWorkoutModels()
                 }
@@ -226,7 +230,9 @@ private fun TrainingScheduleApp(
                             state.collapsedKeys,
                             state.warmupsEnabled,
                             state.expandedRirKey,
-                            state.suggestions
+                            state.suggestions,
+                            state.exerciseUnits,
+                            state.sessionSwaps
                         ) {
                             state.buildWorkoutModels()
                         }
@@ -258,6 +264,9 @@ private fun TrainingScheduleApp(
                             onRepsChange = viewModel::updateSetReps,
                             onToggleDone = viewModel::toggleSetDone,
                             onRirSelect = viewModel::updateSetRir,
+                            onToggleUnit = viewModel::toggleExerciseUnit,
+                            onSwapExercise = viewModel::swapExerciseForSession,
+                            onOpenSummary = viewModel::openSummaryModal,
                             onUpdateCustom = viewModel::updateCustomExercise,
                             onMoveCustomUp = viewModel::moveCustomExerciseUp,
                             onMoveCustomDown = viewModel::moveCustomExerciseDown,
@@ -269,11 +278,22 @@ private fun TrainingScheduleApp(
                         )
                     }
 
-                    AppTab.TARGETS -> TargetsScreen(
-                        profile = state.profile,
-                        onUpdateProfile = viewModel::updateProfile,
-                        contentPadding = listPadding
-                    )
+                    AppTab.TARGETS -> {
+                        val latestWeightKg = remember(state.weights) {
+                            state.weights.firstOrNull()?.kg
+                        }
+                        val bodyweightAnalytics = remember(state.weights, state.profile.goal) {
+                            AnalyticsEngine.computeBodyweightAnalytics(state.weights, state.profile.goal)
+                        }
+                        TargetsScreen(
+                            profile = state.profile,
+                            latestWeightKg = latestWeightKg,
+                            bodyweightAnalytics = bodyweightAnalytics,
+                            onSyncLatestWeight = viewModel::syncLatestWeightToProfile,
+                            onUpdateProfile = viewModel::updateProfile,
+                            contentPadding = listPadding
+                        )
+                    }
 
                     AppTab.PROGRESS -> {
                         val bestLifts = remember(state.logs) { state.bestLifts() }
@@ -301,6 +321,14 @@ private fun TrainingScheduleApp(
                                 if (l != null && f != null) l - f else null
                             } else null
                         }
+                        val weeklyMuscleVolume = remember(state.week, state.logs, state.customDays, state.sessionSwaps) {
+                            AnalyticsEngine.computeWeeklyMuscleVolume(
+                                week = state.week,
+                                logs = state.logs,
+                                customDays = state.customDays,
+                                sessionSwaps = state.sessionSwaps
+                            )
+                        }
                         ProgressScreen(
                             exerciseNames = exerciseNames,
                             selectedEx = selectedEx,
@@ -308,6 +336,9 @@ private fun TrainingScheduleApp(
                             weightPoints = weightPoints,
                             sortedWeights = sortedWeights,
                             weightDelta = weightDelta,
+                            week = state.week,
+                            weeklyMuscleVolume = weeklyMuscleVolume,
+                            bestLiftRecord = bestLifts[selectedEx],
                             onSelectChartExercise = viewModel::selectChartExercise,
                             contentPadding = listPadding
                         )
@@ -315,26 +346,37 @@ private fun TrainingScheduleApp(
 
                     AppTab.BODY -> {
                         val lastExportMillis by viewModel.lastExportMillis.collectAsStateWithLifecycle()
+                        val bodyweightAnalytics = remember(state.weights, state.profile.goal) {
+                            AnalyticsEngine.computeBodyweightAnalytics(state.weights, state.profile.goal)
+                        }
                         BodyScreen(
                             isDark = state.isDark,
                             accentKey = state.accentKey,
                             backgroundKey = state.backgroundKey,
                             muted = state.muted,
                             warmupsEnabled = state.warmupsEnabled,
+                            autoRestEnabled = state.autoRestEnabled,
+                            profileHeightCm = state.profile.height,
+                            profileWeightKg = state.profile.weight,
+                            bodyweightAnalytics = bodyweightAnalytics,
                             weights = state.weights,
                             benchmarks = state.benchmarks,
                             onToggleTheme = viewModel::toggleTheme,
                             onToggleSound = viewModel::toggleSoundMuted,
                             onToggleWarmups = viewModel::toggleWarmupsEnabled,
+                            onToggleAutoRest = viewModel::toggleAutoRestEnabled,
                             onSelectAccent = viewModel::selectAccent,
                             onSelectBackground = viewModel::selectBackground,
                             onSaveWeight = viewModel::addWeightEntry,
                             onDeleteWeight = viewModel::deleteWeightEntry,
+                            onSyncLatestWeight = viewModel::syncLatestWeightToProfile,
                             onSaveBenchmark = viewModel::addBenchmark,
                             onDeleteBenchmark = viewModel::deleteBenchmark,
                             lastExportMillis = lastExportMillis,
                             onExportBackup = viewModel::exportBackup,
                             onImportBackup = viewModel::importBackup,
+                            onExportCsv = viewModel::exportCsv,
+                            onCleanEmptyLogs = viewModel::cleanEmptyLogs,
                             contentPadding = listPadding
                         )
                     }
@@ -369,7 +411,38 @@ private fun TrainingScheduleApp(
                 .statusBarsPadding()
                 .padding(top = 64.dp)
         )
+
+        WorkoutSummaryModalSlot(viewModel = viewModel, state = state)
     }
+}
+
+@Composable
+private fun WorkoutSummaryModalSlot(
+    viewModel: TrainingViewModel,
+    state: com.example.viewmodel.TrainingUiState
+) {
+    val visible by viewModel.showSummaryModal.collectAsStateWithLifecycle()
+    if (!visible) return
+    val stopwatch by viewModel.stopwatchState.collectAsStateWithLifecycle()
+    val stats = remember(state.week, state.day, state.logs, state.customDays, state.sessionSwaps, stopwatch) {
+        val dayPlan = com.example.data.TrainingProgramData.dayPlan(state.day)
+        val activeExercises = state.effectiveProgram(state.day, state.week)
+        val (summary, _) = state.buildWorkoutModels()
+        AnalyticsEngine.buildSessionSummary(
+            week = state.week,
+            day = state.day,
+            dayTitle = dayPlan.title,
+            durationMillis = stopwatch.displayedMillis(System.currentTimeMillis()),
+            doneWorkingSets = summary.doneSets,
+            totalWorkingSets = summary.totalSets,
+            activeExercises = activeExercises,
+            logs = state.logs
+        )
+    }
+    WorkoutSummaryModal(
+        stats = stats,
+        onDismiss = viewModel::dismissSummaryModal
+    )
 }
 
 @Composable
@@ -389,6 +462,7 @@ private fun WorkoutStatsBarSlot(
         onPauseTimer = viewModel::pauseTimer,
         onResumeTimer = viewModel::resumeTimer,
         onAdjustTimer = viewModel::adjustTimer,
+        onResetTimer = viewModel::resetTimer,
         onDismissTimer = viewModel::stopTimer
     )
 }

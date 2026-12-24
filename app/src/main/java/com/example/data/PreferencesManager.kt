@@ -33,7 +33,8 @@ data class AppPrefsSnapshot(
     val muted: Boolean = false,
     val chartEx: String = "",
     val profile: NutritionProfile = NutritionProfile(),
-    val warmupsEnabled: Boolean = true
+    val warmupsEnabled: Boolean = true,
+    val autoRestEnabled: Boolean = true
 )
 
 data class WorkoutStopwatchState(
@@ -97,6 +98,7 @@ class PreferencesManager(context: Context) {
         val muted = prefs.getBoolean(KEY_MUTED, false)
         val chartEx = prefs.getString(KEY_CHART_EX, "") ?: ""
         val warmupsEnabled = prefs.getBoolean(KEY_WARMUPS_ENABLED, true)
+        val autoRestEnabled = prefs.getBoolean(KEY_AUTO_REST_ENABLED, true)
 
         val profile = NutritionProfile(
             age = prefs.getString(KEY_P_AGE, "26") ?: "26",
@@ -120,7 +122,8 @@ class PreferencesManager(context: Context) {
             muted = muted,
             chartEx = chartEx,
             profile = profile,
-            warmupsEnabled = warmupsEnabled
+            warmupsEnabled = warmupsEnabled,
+            autoRestEnabled = autoRestEnabled
         )
     }
 
@@ -133,6 +136,68 @@ class PreferencesManager(context: Context) {
     fun saveMuted(muted: Boolean) = prefs.edit().putBoolean(KEY_MUTED, muted).apply()
     fun saveChartEx(ex: String) = prefs.edit().putString(KEY_CHART_EX, ex).apply()
     fun saveWarmupsEnabled(enabled: Boolean) = prefs.edit().putBoolean(KEY_WARMUPS_ENABLED, enabled).apply()
+    fun saveAutoRestEnabled(enabled: Boolean) = prefs.edit().putBoolean(KEY_AUTO_REST_ENABLED, enabled).apply()
+
+    fun saveExerciseUnits(units: Map<String, String>) {
+        val obj = org.json.JSONObject()
+        units.forEach { (k, v) -> if (v == "lbs") obj.put(k, v) }
+        prefs.edit().putString(KEY_EXERCISE_UNITS, obj.toString()).apply()
+    }
+
+    fun loadExerciseUnits(): Map<String, String> {
+        val raw = prefs.getString(KEY_EXERCISE_UNITS, null) ?: return emptyMap()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            buildMap {
+                val it = obj.keys()
+                while (it.hasNext()) {
+                    val key = it.next()
+                    val v = obj.optString(key, "kg")
+                    if (v == "lbs" || v == "kg") put(key, v)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveSessionSwaps(swaps: Map<String, String>) {
+        val obj = org.json.JSONObject()
+        swaps.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString(KEY_SESSION_SWAPS, obj.toString()).apply()
+    }
+
+    fun loadSessionSwaps(): Map<String, String> {
+        val raw = prefs.getString(KEY_SESSION_SWAPS, null) ?: return emptyMap()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            buildMap {
+                val it = obj.keys()
+                while (it.hasNext()) {
+                    val key = it.next()
+                    val v = obj.optString(key, "")
+                    if (v.isNotBlank()) put(key, v)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveSessionTimestamps(week: Int, day: Int, startedAtMillis: Long, finishedAtMillis: Long) {
+        val sKey = "session_start_w${week}_d${day}"
+        val fKey = "session_finish_w${week}_d${day}"
+        if (startedAtMillis <= 0L && finishedAtMillis <= 0L) {
+            prefs.edit().remove(sKey).remove(fKey).apply()
+        } else {
+            prefs.edit()
+                .putLong(sKey, startedAtMillis.coerceAtLeast(0L))
+                .putLong(fKey, finishedAtMillis.coerceAtLeast(0L))
+                .apply()
+        }
+    }
+
+    fun loadSessionTimestamps(week: Int, day: Int): Pair<Long, Long> {
+        val sKey = "session_start_w${week}_d${day}"
+        val fKey = "session_finish_w${week}_d${day}"
+        return prefs.getLong(sKey, 0L) to prefs.getLong(fKey, 0L)
+    }
 
     fun saveProfile(profile: NutritionProfile) {
         prefs.edit()
@@ -282,5 +347,8 @@ class PreferencesManager(context: Context) {
 
         private const val KEY_LAST_EXPORT_MILLIS = "last_export_millis"
         private const val KEY_WARMUPS_ENABLED = "warmups_enabled"
+        private const val KEY_AUTO_REST_ENABLED = "auto_rest_enabled"
+        private const val KEY_EXERCISE_UNITS = "exercise_units_json"
+        private const val KEY_SESSION_SWAPS = "session_swaps_json"
     }
 }

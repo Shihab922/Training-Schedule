@@ -25,6 +25,15 @@ class TrainingRepository(
     fun saveMuted(muted: Boolean) = prefs.saveMuted(muted)
     fun saveChartEx(ex: String) = prefs.saveChartEx(ex)
     fun saveWarmupsEnabled(enabled: Boolean) = prefs.saveWarmupsEnabled(enabled)
+    fun saveAutoRestEnabled(enabled: Boolean) = prefs.saveAutoRestEnabled(enabled)
+    fun saveExerciseUnits(units: Map<String, String>) = prefs.saveExerciseUnits(units)
+    fun loadExerciseUnits(): Map<String, String> = prefs.loadExerciseUnits()
+    fun saveSessionSwaps(swaps: Map<String, String>) = prefs.saveSessionSwaps(swaps)
+    fun loadSessionSwaps(): Map<String, String> = prefs.loadSessionSwaps()
+    fun saveSessionTimestamps(week: Int, day: Int, startedAtMillis: Long, finishedAtMillis: Long) =
+        prefs.saveSessionTimestamps(week, day, startedAtMillis, finishedAtMillis)
+    fun loadSessionTimestamps(week: Int, day: Int): Pair<Long, Long> =
+        prefs.loadSessionTimestamps(week, day)
     fun saveProfile(profile: NutritionProfile) = prefs.saveProfile(profile)
     fun saveTimer(timer: SavedTimer?) = prefs.saveTimer(timer)
     fun loadTimer(): SavedTimer? = prefs.loadTimer()
@@ -40,6 +49,7 @@ class TrainingRepository(
     suspend fun getAllSetLogs(): List<SetLogEntity> = dao.getAllSetLogs()
     suspend fun upsertSetLog(entry: SetLogEntity) = dao.upsertSetLog(entry)
     suspend fun upsertSetLogs(entries: List<SetLogEntity>) = dao.upsertSetLogs(entries)
+    suspend fun cleanEmptyLogs(): Int = dao.deleteEmptyIncompleteSetLogs()
 
     suspend fun saveCustomDay(day: Int, exercises: List<ExerciseDef>) {
         val entities = exercises.mapIndexed { index, ex ->
@@ -52,7 +62,10 @@ class TrainingRepository(
                 reps = ex.reps,
                 rest = ex.rest,
                 mins = ex.mins,
-                note = ex.note
+                note = ex.note,
+                primaryMuscle = ex.primaryMuscle,
+                secondaryMuscles = ex.secondaryMuscles,
+                inputMode = ex.inputMode
             )
         }
         dao.replaceCustomExercisesForDay(day, entities)
@@ -97,6 +110,9 @@ class TrainingRepository(
 
         val setLogsArr = JSONArray()
         for (item in setLogs) {
+            if (!item.done && item.weight.isBlank() && item.reps.isBlank()) continue
+            val normalizedType = if (ProgressionEngine.isWarmupSet(item.setIndex)) "warmup" else item.setType.ifBlank { "working" }
+            val normalizedUnit = if (item.unit == "lbs") "lbs" else "kg"
             setLogsArr.put(
                 JSONObject()
                     .put("week", item.week)
@@ -107,6 +123,10 @@ class TrainingRepository(
                     .put("reps", item.reps)
                     .put("done", item.done)
                     .put("rir", item.rir)
+                    .put("setType", normalizedType)
+                    .put("unit", normalizedUnit)
+                    .put("loggedAt", item.loggedAt)
+                    .put("notes", item.notes)
             )
         }
         root.put("set_logs", setLogsArr)
@@ -124,6 +144,9 @@ class TrainingRepository(
                     .put("rest", item.rest)
                     .put("mins", item.mins)
                     .put("note", item.note)
+                    .put("primaryMuscle", item.primaryMuscle)
+                    .put("secondaryMuscles", item.secondaryMuscles)
+                    .put("inputMode", item.inputMode)
             )
         }
         root.put("custom_exercises", customArr)
@@ -175,9 +198,42 @@ class TrainingRepository(
             .put("bgKey", snap.backgroundKey)
             .put("muted", snap.muted)
             .put("chartEx", snap.chartEx)
+            .put("warmupsEnabled", snap.warmupsEnabled)
+            .put("autoRestEnabled", snap.autoRestEnabled)
 
         root.put("prefs", prefsObj)
         root.toString()
+    }
+
+    suspend fun exportToCsv(): String = withContext(Dispatchers.IO) {
+        val logs = dao.getAllSetLogs()
+            .filter { it.done || it.weight.isNotBlank() || it.reps.isNotBlank() }
+            .sortedWith(compareBy({ it.week }, { it.day }, { it.exerciseName }, { it.setIndex }))
+        val sb = StringBuilder()
+        sb.appendLine("week,day,exerciseName,setIndex,setType,weight,unit,reps,done,rir,loggedAt,notes")
+        for (item in logs) {
+            val type = if (ProgressionEngine.isWarmupSet(item.setIndex)) "warmup" else item.setType.ifBlank { "working" }
+            val unit = if (item.unit == "lbs") "lbs" else "kg"
+            sb.append(item.week).append(',')
+                .append(item.day).append(',')
+                .append(csvEscape(item.exerciseName)).append(',')
+                .append(item.setIndex).append(',')
+                .append(csvEscape(type)).append(',')
+                .append(csvEscape(item.weight)).append(',')
+                .append(csvEscape(unit)).append(',')
+                .append(csvEscape(item.reps)).append(',')
+                .append(item.done).append(',')
+                .append(csvEscape(item.rir)).append(',')
+                .append(csvEscape(item.loggedAt)).append(',')
+                .appendLine(csvEscape(item.notes))
+        }
+        sb.toString()
+    }
+
+    private fun csvEscape(raw: String): String {
+        val needsQuotes = raw.contains(',') || raw.contains('"') || raw.contains('\n') || raw.contains('\r')
+        if (!needsQuotes) return raw
+        return "\"" + raw.replace("\"", "\"\"") + "\""
     }
 
     suspend fun importFromJson(text: String): Boolean = withContext(Dispatchers.IO) {
@@ -197,16 +253,29 @@ class TrainingRepository(
             if (setLogsArr != null) {
                 for (i in 0 until setLogsArr.length()) {
                     val obj = setLogsArr.optJSONObject(i) ?: return@withContext false
+                    val setIndex = obj.optInt("setIndex", 0)
+                    val rawType = obj.optStringOrDefault("setType", "")
+                    val setType = when {
+                        ProgressionEngine.isWarmupSet(setIndex) -> "warmup"
+                        rawType == "warmup" || rawType == "dropset" || rawType == "working" -> rawType
+                        else -> "working"
+                    }
+                    val rawUnit = obj.optStringOrDefault("unit", "kg")
+                    val unit = if (rawUnit == "lbs") "lbs" else "kg"
                     setLogs.add(
                         SetLogEntity(
                             week = obj.optInt("week", 1),
                             day = obj.optInt("day", 1),
                             exerciseName = obj.optStringOrDefault("exerciseName", ""),
-                            setIndex = obj.optInt("setIndex", 0),
+                            setIndex = setIndex,
                             weight = obj.optStringOrDefault("weight", ""),
                             reps = obj.optStringOrDefault("reps", ""),
                             done = obj.optBoolean("done", false),
-                            rir = obj.optStringOrDefault("rir", "")
+                            rir = obj.optStringOrDefault("rir", ""),
+                            setType = setType,
+                            unit = unit,
+                            loggedAt = obj.optStringOrDefault("loggedAt", ""),
+                            notes = obj.optStringOrDefault("notes", "")
                         )
                     )
                 }
@@ -230,7 +299,10 @@ class TrainingRepository(
                             reps = obj.optStringOrDefault("reps", ""),
                             rest = obj.optInt("rest", 90),
                             mins = obj.optInt("mins", 0),
-                            note = obj.optStringOrDefault("note", "")
+                            note = obj.optStringOrDefault("note", ""),
+                            primaryMuscle = obj.optStringOrDefault("primaryMuscle", ""),
+                            secondaryMuscles = obj.optStringOrDefault("secondaryMuscles", ""),
+                            inputMode = obj.optStringOrDefault("inputMode", "")
                         )
                     )
                 }
@@ -318,6 +390,12 @@ class TrainingRepository(
             prefs.saveBackground(prefsObj?.optStringOrDefault("bgKey", defaults.backgroundKey) ?: defaults.backgroundKey)
             prefs.saveMuted(prefsObj?.optBoolean("muted", defaults.muted) ?: defaults.muted)
             prefs.saveChartEx(prefsObj?.optStringOrDefault("chartEx", defaults.chartEx) ?: defaults.chartEx)
+            if (prefsObj != null && prefsObj.has("warmupsEnabled")) {
+                prefs.saveWarmupsEnabled(prefsObj.optBoolean("warmupsEnabled", defaults.warmupsEnabled))
+            }
+            if (prefsObj != null && prefsObj.has("autoRestEnabled")) {
+                prefs.saveAutoRestEnabled(prefsObj.optBoolean("autoRestEnabled", defaults.autoRestEnabled))
+            }
 
             true
         } catch (_: Exception) {

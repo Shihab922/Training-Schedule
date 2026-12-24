@@ -6,7 +6,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppTab
 import com.example.data.ExerciseDef
+import com.example.data.ExerciseIntelligence
 import com.example.data.ExerciseType
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.data.NutritionProfile
 import com.example.data.PreferencesManager
 import com.example.data.ProgressionEngine
@@ -38,6 +42,8 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(
         repository.loadPrefs().let { snap ->
+            val units = repository.loadExerciseUnits()
+            val swaps = repository.loadSessionSwaps()
             TrainingUiState(
                 week = snap.week,
                 day = snap.day,
@@ -47,8 +53,11 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                 backgroundKey = snap.backgroundKey,
                 muted = snap.muted,
                 warmupsEnabled = snap.warmupsEnabled,
+                autoRestEnabled = snap.autoRestEnabled,
                 chartEx = snap.chartEx,
-                profile = snap.profile
+                profile = snap.profile,
+                exerciseUnits = units,
+                sessionSwaps = swaps
             )
         }
     )
@@ -68,6 +77,12 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         repository.loadWorkoutStopwatch(_uiState.value.week, _uiState.value.day)
     )
     val stopwatchState: StateFlow<WorkoutStopwatchState> = _stopwatchState.asStateFlow()
+
+    private val _showSummaryModal = MutableStateFlow(false)
+    val showSummaryModal: StateFlow<Boolean> = _showSummaryModal.asStateFlow()
+
+    private fun nowIsoTimestamp(): String =
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
 
     private var logsLoaded = false
     private var timerJob: Job? = null
@@ -94,7 +109,16 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                     .getOrPut(item.week) { HashMap() }
                     .getOrPut(item.day) { HashMap() }
                     .getOrPut(item.exerciseName) { HashMap() }[item.setIndex] =
-                    SetRowState(weight = item.weight, reps = item.reps, done = item.done, rir = item.rir)
+                    SetRowState(
+                        weight = item.weight,
+                        reps = item.reps,
+                        done = item.done,
+                        rir = item.rir,
+                        setType = if (ProgressionEngine.isWarmupSet(item.setIndex)) "warmup" else item.setType.ifBlank { "working" },
+                        unit = if (item.unit == "lbs") "lbs" else "kg",
+                        loggedAt = item.loggedAt,
+                        notes = item.notes
+                    )
             }
             _uiState.update { state ->
                 if (state.logs.isEmpty()) {
@@ -142,7 +166,10 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                                 reps = entity.reps,
                                 rest = entity.rest,
                                 mins = entity.mins,
-                                note = entity.note
+                                note = entity.note,
+                                primaryMuscle = entity.primaryMuscle,
+                                secondaryMuscles = entity.secondaryMuscles,
+                                inputMode = entity.inputMode
                             )
                         }
                     }
@@ -343,7 +370,9 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val cleaned = rawValue.replace(',', '.')
         val current = state.setRow(state.week, state.day, exerciseName, setIndex)
         if (current.weight == cleaned) return
-        val newRow = current.copy(weight = cleaned)
+        val unit = state.unitFor(exerciseName)
+        val setType = if (ProgressionEngine.isWarmupSet(setIndex)) "warmup" else current.setType.ifBlank { "working" }
+        val newRow = current.copy(weight = cleaned, unit = unit, setType = setType)
         applyInMemorySetUpdate(state.week, state.day, exerciseName, setIndex, newRow)
         val entity = SetLogEntity(
             week = state.week,
@@ -353,7 +382,11 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             weight = newRow.weight,
             reps = newRow.reps,
             done = newRow.done,
-            rir = newRow.rir
+            rir = newRow.rir,
+            setType = newRow.setType,
+            unit = newRow.unit,
+            loggedAt = newRow.loggedAt,
+            notes = newRow.notes
         )
         scheduleDebouncedSetWrite(entity)
     }
@@ -363,7 +396,9 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val cleaned = rawValue.replace(',', '.')
         val current = state.setRow(state.week, state.day, exerciseName, setIndex)
         if (current.reps == cleaned) return
-        val newRow = current.copy(reps = cleaned)
+        val unit = state.unitFor(exerciseName)
+        val setType = if (ProgressionEngine.isWarmupSet(setIndex)) "warmup" else current.setType.ifBlank { "working" }
+        val newRow = current.copy(reps = cleaned, unit = unit, setType = setType)
         applyInMemorySetUpdate(state.week, state.day, exerciseName, setIndex, newRow)
         val entity = SetLogEntity(
             week = state.week,
@@ -373,7 +408,11 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             weight = newRow.weight,
             reps = newRow.reps,
             done = newRow.done,
-            rir = newRow.rir
+            rir = newRow.rir,
+            setType = newRow.setType,
+            unit = newRow.unit,
+            loggedAt = newRow.loggedAt,
+            notes = newRow.notes
         )
         scheduleDebouncedSetWrite(entity)
     }
@@ -383,7 +422,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val current = state.setRow(state.week, state.day, exerciseName, setIndex)
         val nextRir = if (current.rir == rir) "" else rir
-        val newRow = current.copy(rir = nextRir)
+        val newRow = current.copy(rir = nextRir, unit = state.unitFor(exerciseName))
         applyInMemorySetUpdate(state.week, state.day, exerciseName, setIndex, newRow)
         val key = setWriteKey(state.week, state.day, exerciseName, setIndex)
         synchronized(pendingSetEntities) {
@@ -398,7 +437,11 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             weight = newRow.weight,
             reps = newRow.reps,
             done = newRow.done,
-            rir = newRow.rir
+            rir = newRow.rir,
+            setType = newRow.setType.ifBlank { "working" },
+            unit = newRow.unit,
+            loggedAt = newRow.loggedAt,
+            notes = newRow.notes
         )
         viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
     }
@@ -408,7 +451,15 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val isWarmup = ProgressionEngine.isWarmupSet(setIndex)
         val current = state.setRow(state.week, state.day, exerciseName, setIndex)
         val newDone = !current.done
-        val newRow = current.copy(done = newDone)
+        val now = System.currentTimeMillis()
+        val unit = state.unitFor(exerciseName)
+        val setType = if (isWarmup) "warmup" else current.setType.ifBlank { "working" }
+        val newRow = current.copy(
+            done = newDone,
+            unit = unit,
+            setType = setType,
+            loggedAt = if (newDone) nowIsoTimestamp() else current.loggedAt
+        )
         // Instant optimistic update on the current frame
         applyInMemorySetUpdate(state.week, state.day, exerciseName, setIndex, newRow)
         // Cancel any pending debounced write for this set and save immediately
@@ -425,23 +476,46 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             weight = newRow.weight,
             reps = newRow.reps,
             done = newRow.done,
-            rir = newRow.rir
+            rir = newRow.rir,
+            setType = newRow.setType,
+            unit = newRow.unit,
+            loggedAt = newRow.loggedAt,
+            notes = newRow.notes
         )
         viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLog(entity) }
         if (!isWarmup) {
             val (doneSets, totalSets) = _uiState.value.workingSetCounts(state.week, state.day)
-            val nextStopwatch = _stopwatchState.value.onWorkingSetToggled(
-                nowMillis = System.currentTimeMillis(),
+            val prevStopwatch = _stopwatchState.value
+            val nextStopwatch = prevStopwatch.onWorkingSetToggled(
+                nowMillis = now,
                 doneSets = doneSets,
                 totalSets = totalSets
             )
             repository.saveWorkoutStopwatch(state.week, state.day, nextStopwatch)
             _stopwatchState.value = nextStopwatch
 
+            val (savedStart, savedFinish) = repository.loadSessionTimestamps(state.week, state.day)
+            when {
+                doneSets <= 0 -> repository.saveSessionTimestamps(state.week, state.day, 0L, 0L)
+                totalSets > 0 && doneSets >= totalSets -> {
+                    val start = if (savedStart > 0L) savedStart else now
+                    repository.saveSessionTimestamps(state.week, state.day, start, now)
+                    if (!prevStopwatch.finished && newDone) {
+                        _showSummaryModal.value = true
+                    }
+                }
+                else -> {
+                    val start = if (savedStart > 0L) savedStart else now
+                    repository.saveSessionTimestamps(state.week, state.day, start, if (savedFinish > 0L) 0L else savedFinish)
+                }
+            }
+
             val rirKey = rirRowKey(state.week, state.day, exerciseName, setIndex)
             if (newDone) {
                 _uiState.update { it.copy(expandedRirKey = rirKey) }
-                startTimer(restSeconds, "Rest: $exerciseName")
+                if (state.autoRestEnabled && !(totalSets > 0 && doneSets >= totalSets)) {
+                    startTimer(restSeconds.coerceAtLeast(15), "Rest: $exerciseName")
+                }
             } else if (_uiState.value.expandedRirKey == rirKey) {
                 _uiState.update { it.copy(expandedRirKey = null) }
             }
@@ -451,6 +525,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     fun copyPreviousWeek(exercise: ExerciseDef) {
         val state = _uiState.value
         val prev = state.previousData(exercise.name) ?: return
+        val targetUnit = state.unitFor(exercise.name)
         val fallbackRow = prev.rows.entries.maxByOrNull { it.key }?.value
         val entities = mutableListOf<SetLogEntity>()
 
@@ -461,11 +536,16 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
             for (idx in 0 until exercise.sets) {
                 val src = prev.rows[idx] ?: fallbackRow ?: continue
-                val current = setMap[idx] ?: SetRowState()
+                val current = setMap[idx] ?: SetRowState(unit = targetUnit)
+                val convertedWeight = if (src.weight.isNotBlank()) {
+                    ExerciseIntelligence.convertWeightString(src.weight, src.unit, targetUnit)
+                } else ""
                 val updated = current.copy(
-                    weight = if (src.weight.isNotBlank()) src.weight else current.weight,
-                    reps = if (src.reps.isNotBlank()) src.reps else current.reps
+                    weight = if (current.weight.isBlank() && convertedWeight.isNotBlank()) convertedWeight else current.weight,
+                    reps = if (current.reps.isBlank() && src.reps.isNotBlank()) src.reps else current.reps,
+                    unit = targetUnit
                 )
+                if (updated == current) continue
                 setMap[idx] = updated
                 entities.add(
                     SetLogEntity(
@@ -476,56 +556,11 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         weight = updated.weight,
                         reps = updated.reps,
                         done = updated.done,
-                        rir = updated.rir
-                    )
-                )
-            }
-            exMap[exercise.name] = setMap
-            dayMap[s.day] = exMap
-            val newLogs = s.logs.toMutableMap()
-            newLogs[s.week] = dayMap
-            s.copy(logs = newLogs)
-        }
-
-        viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLogs(entities) }
-        showToast("Copied Wk ${prev.week}")
-    }
-
-    fun fillDownFirstSetWeight(exercise: ExerciseDef) {
-        val state = _uiState.value
-        val w1 = state.setRow(state.week, state.day, exercise.name, 0).weight
-        if (w1.isBlank()) return
-        fillEmptyWorkingWeights(exercise, w1, startIndex = 1)
-    }
-
-    fun applySuggestedWeight(exercise: ExerciseDef, weightText: String) {
-        if (weightText.isBlank()) return
-        fillEmptyWorkingWeights(exercise, weightText, startIndex = 0)
-    }
-
-    private fun fillEmptyWorkingWeights(exercise: ExerciseDef, weightText: String, startIndex: Int) {
-        val entities = mutableListOf<SetLogEntity>()
-
-        _uiState.update { s ->
-            val dayMap = s.logs[s.week]?.toMutableMap() ?: mutableMapOf()
-            val exMap = dayMap[s.day]?.toMutableMap() ?: mutableMapOf()
-            val setMap = exMap[exercise.name]?.toMutableMap() ?: mutableMapOf()
-
-            for (idx in startIndex until exercise.sets) {
-                val current = setMap[idx] ?: SetRowState()
-                if (current.weight.isNotBlank()) continue
-                val updated = current.copy(weight = weightText)
-                setMap[idx] = updated
-                entities.add(
-                    SetLogEntity(
-                        week = s.week,
-                        day = s.day,
-                        exerciseName = exercise.name,
-                        setIndex = idx,
-                        weight = updated.weight,
-                        reps = updated.reps,
-                        done = updated.done,
-                        rir = updated.rir
+                        rir = updated.rir,
+                        setType = updated.setType.ifBlank { "working" },
+                        unit = updated.unit,
+                        loggedAt = updated.loggedAt,
+                        notes = updated.notes
                     )
                 )
             }
@@ -539,7 +574,73 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
         if (entities.isNotEmpty()) {
             viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLogs(entities) }
-            showToast("Filled ${weightText}kg")
+            showToast("Copied Wk ${prev.week}")
+        } else {
+            showToast("Sets already filled")
+        }
+    }
+
+    fun fillDownFirstSetWeight(exercise: ExerciseDef) {
+        val state = _uiState.value
+        val w1 = state.setRow(state.week, state.day, exercise.name, 0).weight
+        if (w1.isBlank()) return
+        fillEmptyWorkingWeights(exercise, w1, startIndex = 1)
+    }
+
+    fun applySuggestedWeight(exercise: ExerciseDef, weightText: String) {
+        if (weightText.isBlank()) return
+        val unit = _uiState.value.unitFor(exercise.name)
+        val displayWeight = if (unit == "lbs") {
+            ExerciseIntelligence.convertWeightString(weightText, "kg", "lbs")
+        } else {
+            weightText
+        }
+        fillEmptyWorkingWeights(exercise, displayWeight, startIndex = 0)
+    }
+
+    private fun fillEmptyWorkingWeights(exercise: ExerciseDef, weightText: String, startIndex: Int) {
+        val entities = mutableListOf<SetLogEntity>()
+
+        _uiState.update { s ->
+            val unit = s.unitFor(exercise.name)
+            val dayMap = s.logs[s.week]?.toMutableMap() ?: mutableMapOf()
+            val exMap = dayMap[s.day]?.toMutableMap() ?: mutableMapOf()
+            val setMap = exMap[exercise.name]?.toMutableMap() ?: mutableMapOf()
+
+            for (idx in startIndex until exercise.sets) {
+                val current = setMap[idx] ?: SetRowState(unit = unit)
+                if (current.weight.isNotBlank()) continue
+                val updated = current.copy(weight = weightText, unit = unit)
+                setMap[idx] = updated
+                entities.add(
+                    SetLogEntity(
+                        week = s.week,
+                        day = s.day,
+                        exerciseName = exercise.name,
+                        setIndex = idx,
+                        weight = updated.weight,
+                        reps = updated.reps,
+                        done = updated.done,
+                        rir = updated.rir,
+                        setType = updated.setType.ifBlank { "working" },
+                        unit = updated.unit,
+                        loggedAt = updated.loggedAt,
+                        notes = updated.notes
+                    )
+                )
+            }
+            if (entities.isEmpty()) return@update s
+            exMap[exercise.name] = setMap
+            dayMap[s.day] = exMap
+            val newLogs = s.logs.toMutableMap()
+            newLogs[s.week] = dayMap
+            s.copy(logs = newLogs)
+        }
+
+        if (entities.isNotEmpty()) {
+            val unit = _uiState.value.unitFor(exercise.name)
+            viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLogs(entities) }
+            showToast("Filled $weightText $unit")
         }
     }
 
@@ -743,6 +844,11 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         startTimerLoop()
     }
 
+    fun resetTimer() {
+        val current = _timerState.value ?: return
+        startTimer(current.totalSeconds.coerceAtLeast(1), current.label)
+    }
+
     private fun startTimerLoop() {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
@@ -812,6 +918,152 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
         val next = !_uiState.value.warmupsEnabled
         repository.saveWarmupsEnabled(next)
         _uiState.update { it.copy(warmupsEnabled = next) }
+    }
+
+    fun toggleAutoRestEnabled() {
+        val next = !_uiState.value.autoRestEnabled
+        repository.saveAutoRestEnabled(next)
+        _uiState.update { it.copy(autoRestEnabled = next) }
+        showToast(if (next) "Auto rest timer enabled" else "Auto rest timer off")
+    }
+
+    fun toggleExerciseUnit(exerciseName: String) {
+        val state = _uiState.value
+        val currentUnit = state.unitFor(exerciseName)
+        val nextUnit = if (currentUnit == "kg") "lbs" else "kg"
+        val updatedUnits = state.exerciseUnits.toMutableMap().apply {
+            if (nextUnit == "lbs") put(exerciseName, "lbs") else remove(exerciseName)
+        }
+        repository.saveExerciseUnits(updatedUnits)
+
+        val entitiesToUpdate = mutableListOf<SetLogEntity>()
+        _uiState.update { s ->
+            val dayMap = s.logs[s.week]?.toMutableMap() ?: mutableMapOf()
+            val exMap = dayMap[s.day]?.toMutableMap() ?: mutableMapOf()
+            val setMap = exMap[exerciseName]?.toMutableMap() ?: mutableMapOf()
+            for ((idx, row) in setMap.toMap()) {
+                val convW = if (row.weight.isNotBlank()) {
+                    ExerciseIntelligence.convertWeightString(row.weight, row.unit, nextUnit)
+                } else ""
+                val updated = row.copy(weight = convW, unit = nextUnit)
+                setMap[idx] = updated
+                entitiesToUpdate.add(
+                    SetLogEntity(
+                        week = s.week,
+                        day = s.day,
+                        exerciseName = exerciseName,
+                        setIndex = idx,
+                        weight = updated.weight,
+                        reps = updated.reps,
+                        done = updated.done,
+                        rir = updated.rir,
+                        setType = if (ProgressionEngine.isWarmupSet(idx)) "warmup" else updated.setType.ifBlank { "working" },
+                        unit = nextUnit,
+                        loggedAt = updated.loggedAt,
+                        notes = updated.notes
+                    )
+                )
+            }
+            val nextLogs = if (entitiesToUpdate.isNotEmpty()) {
+                exMap[exerciseName] = setMap
+                dayMap[s.day] = exMap
+                s.logs.toMutableMap().apply { put(s.week, dayMap) }
+            } else s.logs
+            s.copy(exerciseUnits = updatedUnits, logs = nextLogs)
+        }
+        if (entitiesToUpdate.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) { repository.upsertSetLogs(entitiesToUpdate) }
+        }
+        showToast("$exerciseName → $nextUnit")
+    }
+
+    fun swapExerciseForSession(slotIndex: Int, newExerciseName: String) {
+        val state = _uiState.value
+        val key = sessionSwapKey(state.week, state.day, slotIndex)
+        val rawName = state.rawProgramForEdit(state.day).getOrNull(slotIndex)?.name
+        val updatedSwaps = state.sessionSwaps.toMutableMap().apply {
+            if (newExerciseName.isBlank() || newExerciseName == rawName) remove(key)
+            else put(key, newExerciseName)
+        }
+        repository.saveSessionSwaps(updatedSwaps)
+        _uiState.update { s ->
+            s.copy(
+                sessionSwaps = updatedSwaps,
+                suggestions = s.computeSuggestions(swapsMap = updatedSwaps)
+            )
+        }
+        showToast(if (newExerciseName == rawName) "Restored exercise" else "Swapped for this session")
+    }
+
+    fun openSummaryModal() {
+        _showSummaryModal.value = true
+    }
+
+    fun dismissSummaryModal() {
+        _showSummaryModal.value = false
+    }
+
+    fun syncLatestWeightToProfile() {
+        val latest = _uiState.value.weights
+            .sortedWith(compareBy({ it.date }, { it.id }))
+            .lastOrNull()
+        val kgVal = latest?.kg?.trim()
+        if (kgVal.isNullOrBlank()) {
+            showToast("No weigh-ins yet")
+            return
+        }
+        updateProfile { it.copy(weight = kgVal) }
+        showToast("Synced $kgVal kg to profile")
+    }
+
+    fun cleanEmptyLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            flushPendingSetWritesAwait()
+            val removed = repository.cleanEmptyLogs()
+            if (removed > 0) {
+                val fresh = repository.getAllSetLogs()
+                val nested = HashMap<Int, HashMap<Int, HashMap<String, HashMap<Int, SetRowState>>>>()
+                for (item in fresh) {
+                    nested
+                        .getOrPut(item.week) { HashMap() }
+                        .getOrPut(item.day) { HashMap() }
+                        .getOrPut(item.exerciseName) { HashMap() }[item.setIndex] =
+                        SetRowState(
+                            weight = item.weight,
+                            reps = item.reps,
+                            done = item.done,
+                            rir = item.rir,
+                            setType = if (ProgressionEngine.isWarmupSet(item.setIndex)) "warmup" else item.setType.ifBlank { "working" },
+                            unit = if (item.unit == "lbs") "lbs" else "kg",
+                            loggedAt = item.loggedAt,
+                            notes = item.notes
+                        )
+                }
+                _uiState.update { it.copy(logs = nested) }
+            }
+            withContext(Dispatchers.Main) {
+                showToast(if (removed > 0) "Cleaned $removed empty log(s)" else "No empty logs found")
+            }
+        }
+    }
+
+    fun exportCsv(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                flushPendingSetWritesAwait()
+                val csv = repository.exportToCsv()
+                val resolver = getApplication<Application>().contentResolver
+                val outputStream = resolver.openOutputStream(uri, "wt")
+                    ?: throw IllegalStateException("Unable to open output stream")
+                outputStream.use { stream ->
+                    stream.write(csv.toByteArray(Charsets.UTF_8))
+                    stream.flush()
+                }
+                withContext(Dispatchers.Main) { showToast("CSV exported") }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) { showToast("CSV export failed") }
+            }
+        }
     }
 
     fun selectAccent(key: String) {
@@ -931,7 +1183,16 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         .getOrPut(item.week) { HashMap() }
                         .getOrPut(item.day) { HashMap() }
                         .getOrPut(item.exerciseName) { HashMap() }[item.setIndex] =
-                        SetRowState(weight = item.weight, reps = item.reps, done = item.done, rir = item.rir)
+                        SetRowState(
+                            weight = item.weight,
+                            reps = item.reps,
+                            done = item.done,
+                            rir = item.rir,
+                            setType = if (ProgressionEngine.isWarmupSet(item.setIndex)) "warmup" else item.setType.ifBlank { "working" },
+                            unit = if (item.unit == "lbs") "lbs" else "kg",
+                            loggedAt = item.loggedAt,
+                            notes = item.notes
+                        )
                 }
                 val snap = repository.loadPrefs()
                 _uiState.update { state ->
@@ -944,6 +1205,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         backgroundKey = snap.backgroundKey,
                         muted = snap.muted,
                         warmupsEnabled = snap.warmupsEnabled,
+                        autoRestEnabled = snap.autoRestEnabled,
                         chartEx = snap.chartEx,
                         profile = snap.profile,
                         editing = false,

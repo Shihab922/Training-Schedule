@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,11 +35,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.BodyweightAnalytics
 import com.example.data.NutritionProfile
 import com.example.data.TrainingProgramData
 import com.example.ui.theme.AppTheme
@@ -64,11 +68,15 @@ private val activityOptions = listOf(
 @Composable
 fun TargetsScreen(
     profile: NutritionProfile,
+    latestWeightKg: String? = null,
+    bodyweightAnalytics: BodyweightAnalytics? = null,
+    onSyncLatestWeight: () -> Unit = {},
     onUpdateProfile: ((NutritionProfile) -> NutritionProfile) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val tokens = AppTheme.tokens
     val targets = remember(profile) { TrainingProgramData.calculateTargets(profile) }
+    val showSyncPill = !latestWeightKg.isNullOrBlank() && latestWeightKg.trim() != profile.weight.trim()
 
     LazyColumn(
         contentPadding = contentPadding,
@@ -107,51 +115,76 @@ fun TargetsScreen(
                     .glassCard(tokens)
                     .padding(14.dp)
             ) {
-                    if (targets == null) {
-                        Text(
-                            text = "Enter your age, height and weight to see your targets.",
-                            fontSize = 12.5.sp,
-                            color = tokens.muted
-                        )
-                    } else {
-                        Text(
-                            text = "Daily Targets",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.fg
-                        )
-                        Spacer(Modifier.height(12.dp))
+                if (targets == null) {
+                    Text(
+                        text = "Enter your age, height and weight to see your targets.",
+                        fontSize = 12.5.sp,
+                        color = tokens.muted
+                    )
+                } else {
+                    Text(
+                        text = "Daily Targets",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.fg
+                    )
+                    Spacer(Modifier.height(12.dp))
 
-                        val changeSign = if (targets.weeklyChangeKg > 0) "+" else ""
-                        val changeText = "$changeSign${String.format(Locale.US, "%.2f", targets.weeklyChangeKg)} kg/week"
+                    val changeSign = if (targets.weeklyChangeKg > 0) "+" else ""
+                    val changeText = "$changeSign${String.format(Locale.US, "%.2f", targets.weeklyChangeKg)} kg/week"
 
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Calories, training day", "${targets.kcal} kcal", accent = true, Modifier.weight(1f))
-                                StatTile("Calories, rest day", "${targets.restKcal} kcal", modifier = Modifier.weight(1f))
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Protein", "${targets.protein} g", modifier = Modifier.weight(1f))
-                                StatTile("Fat", "${targets.fat} g", modifier = Modifier.weight(1f))
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Carbs, training day", "${targets.carbs} g", modifier = Modifier.weight(1f))
-                                StatTile("Carbs, rest day", "${targets.restCarbs} g", modifier = Modifier.weight(1f))
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Maintenance", "${targets.tdee} kcal", modifier = Modifier.weight(1f))
-                                StatTile("Expected change", changeText, modifier = Modifier.weight(1f))
-                            }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatTile("Calories, training day", "${targets.kcal} kcal", accent = true, Modifier.weight(1f))
+                            StatTile("Calories, rest day", "${targets.restKcal} kcal", modifier = Modifier.weight(1f))
                         }
-
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "Protein (2 g per kg) and fat (0.9 g per kg) stay the same every day. Rest days remove about 150 kcal from carbs. Fat loss uses about 18% below maintenance, muscle gain about 8% above. The expected change is an estimate, so compare it with your real weight trend every 2 weeks and adjust by 100 kcal if needed.",
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            color = tokens.muted
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatTile("Protein", "${targets.protein} g", modifier = Modifier.weight(1f))
+                            StatTile("Fat", "${targets.fat} g", modifier = Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatTile("Carbs, training day", "${targets.carbs} g", modifier = Modifier.weight(1f))
+                            StatTile("Carbs, rest day", "${targets.restCarbs} g", modifier = Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatTile("Maintenance", "${targets.tdee} kcal", modifier = Modifier.weight(1f))
+                            StatTile("Expected change", changeText, modifier = Modifier.weight(1f))
+                        }
                     }
+
+                    bodyweightAnalytics?.calorieSuggestion?.let { suggestion ->
+                        Spacer(Modifier.height(10.dp))
+                        val rateText = bodyweightAnalytics.weeklyRateKg?.let { r ->
+                            val sign = if (r > 0) "+" else ""
+                            " ($sign${String.format(Locale.US, "%.2f", r)} kg/wk)"
+                        }.orEmpty()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(GlassChipShape)
+                                .background(tokens.accentSoft)
+                                .border(1.dp, tokens.accent.copy(alpha = 0.35f), GlassChipShape)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag("calorie_suggestion_banner")
+                        ) {
+                            Text(
+                                text = "Trend$rateText: $suggestion",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.fg,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Protein (2.1 g/kg on cut, 2.0 g/kg otherwise) and fat (0.9 g per kg) stay the same every day. Rest days remove about 150 kcal from carbs. Fat loss uses about 18% below maintenance, muscle gain about 8% above.",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = tokens.muted
+                    )
+                }
             }
         }
 
@@ -162,13 +195,39 @@ fun TargetsScreen(
                     .glassCard(tokens)
                     .padding(14.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = "Body Stats and Goal",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = tokens.fg
                     )
-                    Spacer(Modifier.height(12.dp))
+                    if (showSyncPill) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(GlassChipShape)
+                                .background(tokens.accentSoft)
+                                .border(1.dp, tokens.accent.copy(alpha = 0.4f), GlassChipShape)
+                                .clickable { onSyncLatestWeight() }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .testTag("sync_latest_weight_targets")
+                        ) {
+                            Text(
+                                text = "Sync $latestWeightKg kg",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.accent
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         LabeledNumberField(

@@ -24,6 +24,9 @@ interface TrainingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSetLogs(entries: List<SetLogEntity>)
 
+    @Query("DELETE FROM set_logs WHERE done = 0 AND TRIM(weight) = '' AND TRIM(reps) = ''")
+    suspend fun deleteEmptyIncompleteSetLogs(): Int
+
     @Query("SELECT * FROM custom_exercises ORDER BY day ASC, orderIndex ASC")
     fun observeAllCustomExercises(): Flow<List<CustomExerciseEntity>>
 

@@ -25,7 +25,10 @@ data class ExerciseDef(
     val reps: String = "8-12",
     val rest: Int = 90,
     val mins: Int = 15,
-    val note: String = ""
+    val note: String = "",
+    val primaryMuscle: String = "",
+    val secondaryMuscles: String = "",
+    val inputMode: String = ""
 )
 
 @Immutable
@@ -422,7 +425,8 @@ object TrainingProgramData {
             else -> 0
         }
         val kcal = max(floor, ((tdee + goalAdj + customAdj) / 10.0).roundToInt() * 10)
-        val prot = (w * 2.0).roundToInt()
+        val protFactor = if (profile.goal == "cut") 2.1 else 2.0
+        val prot = (w * protFactor).roundToInt()
         val fat = (w * 0.9).roundToInt()
         val carbs = max(0, ((kcal - prot * 4 - fat * 9) / 4.0).roundToInt())
         val restKcal = max(floor, kcal - 150)

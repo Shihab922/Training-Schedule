@@ -171,6 +171,7 @@ fun WorkoutStatsBar(
     onPauseTimer: () -> Unit,
     onResumeTimer: () -> Unit,
     onAdjustTimer: (Int) -> Unit,
+    onResetTimer: () -> Unit = {},
     onDismissTimer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -358,33 +359,33 @@ fun WorkoutStatsBar(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .defaultMinSize(minWidth = 44.dp)
+                                .defaultMinSize(minWidth = 48.dp)
                                 .clip(controlShape9)
-                                .background(adjBg)
-                                .clickable(enabled = adjustEnabled) { onAdjustTimer(-15) }
-                                .padding(vertical = 7.dp)
-                                .testTag("timer_minus_button")
+                                .background(tokens.surface3)
+                                .clickable { onResetTimer() }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .testTag("timer_reset_button")
                         ) {
                             Text(
-                                text = "\u221215",
+                                text = "Reset",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = adjFg
+                                color = tokens.fg
                             )
                         }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .defaultMinSize(minWidth = 44.dp)
+                                .defaultMinSize(minWidth = 48.dp)
                                 .clip(controlShape9)
                                 .background(adjBg)
-                                .clickable(enabled = adjustEnabled) { onAdjustTimer(15) }
-                                .padding(vertical = 7.dp)
+                                .clickable(enabled = adjustEnabled) { onAdjustTimer(30) }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
                                 .testTag("timer_plus_button")
                         ) {
                             Text(
-                                text = "+15",
+                                text = "+30s",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = adjFg

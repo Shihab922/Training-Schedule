@@ -23,7 +23,11 @@ data class SetLogEntity(
     val weight: String = "",
     val reps: String = "",
     val done: Boolean = false,
-    val rir: String = ""
+    val rir: String = "",
+    val setType: String = if (setIndex >= 100) "warmup" else "working",
+    val unit: String = "kg",
+    val loggedAt: String = "",
+    val notes: String = ""
 )
 
 @Immutable
@@ -40,7 +44,10 @@ data class CustomExerciseEntity(
     val reps: String,
     val rest: Int,
     val mins: Int,
-    val note: String
+    val note: String,
+    val primaryMuscle: String = "",
+    val secondaryMuscles: String = "",
+    val inputMode: String = ""
 )
 
 @Immutable
@@ -69,7 +76,7 @@ data class BenchmarkEntity(
         WeightEntryEntity::class,
         BenchmarkEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class TrainingDatabase : RoomDatabase() {
@@ -85,6 +92,19 @@ abstract class TrainingDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE set_logs ADD COLUMN setType TEXT NOT NULL DEFAULT 'working'")
+                db.execSQL("ALTER TABLE set_logs ADD COLUMN unit TEXT NOT NULL DEFAULT 'kg'")
+                db.execSQL("ALTER TABLE set_logs ADD COLUMN loggedAt TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE set_logs ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE set_logs SET setType = 'warmup' WHERE setIndex >= 100")
+                db.execSQL("ALTER TABLE custom_exercises ADD COLUMN primaryMuscle TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE custom_exercises ADD COLUMN secondaryMuscles TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE custom_exercises ADD COLUMN inputMode TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): TrainingDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -92,7 +112,7 @@ abstract class TrainingDatabase : RoomDatabase() {
                     TrainingDatabase::class.java,
                     "training_schedule.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -4,7 +4,6 @@ HSPLcom/example/MainActivity;-><init>()V
 HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
 HSPLcom/example/MainActivityKt;->TrainingScheduleApp(Lcom/example/viewmodel/TrainingViewModel;Lcom/example/viewmodel/TrainingUiState;Landroidx/compose/runtime/Composer;I)V
 HSPLcom/example/MainActivityKt;->BottomBarSlot(Lcom/example/viewmodel/TrainingViewModel;Lcom/example/data/AppTab;Landroidx/compose/runtime/Composer;I)V
-HSPLcom/example/MainActivityKt;->PlatePickerOverlay(Lcom/example/viewmodel/TrainingViewModel;ZLandroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;I)V
 HSPLcom/example/MainActivityKt;->TimerKeepScreenOnEffect(Lcom/example/viewmodel/TrainingViewModel;Landroidx/activity/ComponentActivity;Landroidx/compose/runtime/Composer;I)V
 HSPLcom/example/MainActivityKt;->ToastOverlay(Lcom/example/viewmodel/TrainingViewModel;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;I)V
 
@@ -13,7 +12,6 @@ HSPLcom/example/ui/theme/ThemeKt;->TrainingScheduleTheme(ZLjava/lang/String;Lkot
 HSPLcom/example/ui/theme/ThemeKt;->buildAppTokens(ZLjava/lang/String;)Lcom/example/ui/theme/AppTokens;
 HSPLcom/example/ui/components/TopScheduleBarKt;->TopScheduleBar(IILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
 HSPLcom/example/ui/components/BottomBarAndTimerKt;->BottomBarAndTimer(Lcom/example/data/AppTab;Lcom/example/viewmodel/TimerState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
-HSPLcom/example/ui/components/PlatePickerBarKt;->PlatePickerBar(Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
 
 # Workout Screen & LazyColumn scrolling
 HSPLcom/example/ui/screens/WorkoutScreenKt;->WorkoutScreen(**)V

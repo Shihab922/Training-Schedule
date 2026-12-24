@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.round
 
 class TrainingViewModel(application: Application) : AndroidViewModel(application) {
     private val db = TrainingDatabase.getInstance(application)
@@ -55,12 +54,9 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     )
     val uiState: StateFlow<TrainingUiState> = _uiState.asStateFlow()
 
-    // Separate hot flows so timer ticks, toast updates, and focus changes NEVER recompose WorkoutScreen!
+    // Separate hot flows so timer ticks and toast updates NEVER recompose WorkoutScreen!
     private val _timerState = MutableStateFlow<TimerState?>(null)
     val timerState: StateFlow<TimerState?> = _timerState.asStateFlow()
-
-    private val _activeWeightField = MutableStateFlow<ActiveWeightField?>(null)
-    val activeWeightField: StateFlow<ActiveWeightField?> = _activeWeightField.asStateFlow()
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -217,7 +213,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     fun selectWeek(week: Int) {
         val clamped = week.coerceIn(1, 16)
         repository.saveWeek(clamped)
-        _activeWeightField.value = null
+        flushAllPendingSetWrites()
         val day = _uiState.value.day
         _uiState.update { state ->
             state.copy(
@@ -232,7 +228,7 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
     fun selectDay(day: Int) {
         val clamped = day.coerceIn(1, 7)
         repository.saveDay(clamped)
-        _activeWeightField.value = null
+        flushAllPendingSetWrites()
         val week = _uiState.value.week
         _uiState.update { state ->
             state.copy(
@@ -253,12 +249,12 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
 
     fun selectTab(tab: AppTab) {
         repository.saveTab(tab)
-        _activeWeightField.value = null
+        flushAllPendingSetWrites()
         _uiState.update { it.copy(tab = tab, editing = false) }
     }
 
     fun toggleEditing() {
-        _activeWeightField.value = null
+        flushAllPendingSetWrites()
         _uiState.update { it.copy(editing = !it.editing) }
     }
 
@@ -270,21 +266,6 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                 state.collapsedKeys + key
             }
             state.copy(collapsedKeys = next)
-        }
-    }
-
-    fun setActiveWeightField(field: ActiveWeightField?) {
-        val prev = _activeWeightField.value
-        if (prev != field) {
-            if (prev != null) {
-                flushPendingSetWrite(
-                    week = _uiState.value.week,
-                    day = _uiState.value.day,
-                    exerciseName = prev.exerciseName,
-                    setIndex = prev.setIndex
-                )
-            }
-            _activeWeightField.value = field
         }
     }
 
@@ -355,19 +336,6 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
             newLogs[week] = dayMap
             state.copy(logs = newLogs)
         }
-    }
-
-    fun applyPlateIncrement(addKg: Double) {
-        val field = _activeWeightField.value ?: return
-        val state = _uiState.value
-        val current = state.setRow(state.week, state.day, field.exerciseName, field.setIndex)
-        val newWeight = if (addKg == 0.0) {
-            ""
-        } else {
-            val existing = TrainingProgramData.parseNum(current.weight) ?: 0.0
-            formatKg(round((existing + addKg) * 10.0) / 10.0)
-        }
-        updateSetWeight(field.exerciseName, field.setIndex, newWeight)
     }
 
     fun updateSetWeight(exerciseName: String, setIndex: Int, rawValue: String) {
@@ -966,7 +934,6 @@ class TrainingViewModel(application: Application) : AndroidViewModel(application
                         SetRowState(weight = item.weight, reps = item.reps, done = item.done, rir = item.rir)
                 }
                 val snap = repository.loadPrefs()
-                _activeWeightField.value = null
                 _uiState.update { state ->
                     state.copy(
                         week = snap.week,

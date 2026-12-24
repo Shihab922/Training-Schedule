@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,8 +22,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -49,7 +50,6 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppTab
 import com.example.ui.components.BottomBarAndTimer
-import com.example.ui.components.PlatePickerBar
 import com.example.ui.components.TopScheduleBar
 import com.example.ui.components.WorkoutStatsBar
 import com.example.ui.screens.BodyScreen
@@ -123,12 +123,14 @@ private fun TimerKeepScreenOnEffect(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrainingScheduleApp(
     viewModel: TrainingViewModel,
     state: com.example.viewmodel.TrainingUiState
 ) {
     val tokens = AppTheme.tokens
+    val isImeVisible = WindowInsets.isImeVisible
 
     BackHandler(enabled = state.editing || state.tab != AppTab.TRAIN) {
         when {
@@ -204,8 +206,11 @@ private fun TrainingScheduleApp(
                     .fillMaxWidth()
             ) {
                 val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val listPadding = remember(navBarBottom) {
-                    PaddingValues(top = 10.dp, bottom = 64.dp + 12.dp + navBarBottom + 16.dp)
+                val listPadding = remember(isImeVisible, navBarBottom) {
+                    PaddingValues(
+                        top = 10.dp,
+                        bottom = if (isImeVisible) 24.dp else 64.dp + 12.dp + navBarBottom + 16.dp
+                    )
                 }
 
                 when (state.tab) {
@@ -249,7 +254,6 @@ private fun TrainingScheduleApp(
                             onCopyPrevious = viewModel::copyPreviousWeek,
                             onFillDown = viewModel::fillDownFirstSetWeight,
                             onApplySuggestion = viewModel::applySuggestedWeight,
-                            onWeightFocus = viewModel::setActiveWeightField,
                             onWeightChange = viewModel::updateSetWeight,
                             onRepsChange = viewModel::updateSetReps,
                             onToggleDone = viewModel::toggleSetDone,
@@ -336,32 +340,26 @@ private fun TrainingScheduleApp(
                     }
                 }
 
-                // Isolated leaf slot: focusing weight fields only recomposes PlatePickerBar!
-                PlatePickerOverlay(
-                    viewModel = viewModel,
-                    visibleOnScreen = state.tab == AppTab.TRAIN && !state.editing,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 86.dp)
-                )
-
-                BottomBarSlot(
-                    viewModel = viewModel,
-                    currentTab = state.tab,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
+                if (!isImeVisible) {
+                    BottomBarSlot(
+                        viewModel = viewModel,
+                        currentTab = state.tab,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
             }
         }
 
         // Keep the screen background color behind the system gesture/navigation bar area
-        Spacer(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsBottomHeight(WindowInsets.navigationBars)
-                .background(tokens.bg)
-        )
+        if (!isImeVisible) {
+            Spacer(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                    .background(tokens.bg)
+            )
+        }
 
         // Isolated leaf slot: toast updates only recompose ToastOverlay!
         ToastOverlay(
@@ -370,25 +368,6 @@ private fun TrainingScheduleApp(
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
                 .padding(top = 64.dp)
-        )
-    }
-}
-
-@Composable
-private fun PlatePickerOverlay(
-    viewModel: TrainingViewModel,
-    visibleOnScreen: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val activeField by viewModel.activeWeightField.collectAsStateWithLifecycle()
-    androidx.compose.animation.AnimatedVisibility(
-        visible = visibleOnScreen && activeField != null,
-        enter = fadeIn(tween(110)),
-        exit = fadeOut(tween(90)),
-        modifier = modifier
-    ) {
-        PlatePickerBar(
-            onPlateClick = { inc -> viewModel.applyPlateIncrement(inc) }
         )
     }
 }

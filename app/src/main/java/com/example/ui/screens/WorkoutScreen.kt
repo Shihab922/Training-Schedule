@@ -6,6 +6,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -42,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,14 +55,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -80,11 +91,11 @@ import com.example.ui.theme.GlassInputShape
 import com.example.ui.theme.IbmPlexMono
 import com.example.ui.theme.PlusJakartaSans
 import com.example.ui.theme.glassCard
-import com.example.viewmodel.ActiveWeightField
 import com.example.viewmodel.ExerciseCardModel
 import com.example.viewmodel.SetRowState
 import com.example.viewmodel.WarmupRowModel
 import com.example.viewmodel.WorkoutSummaryModel
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -117,7 +128,6 @@ fun WorkoutScreen(
     onCopyPrevious: (ExerciseDef) -> Unit,
     onFillDown: (ExerciseDef) -> Unit,
     onApplySuggestion: (ExerciseDef, String) -> Unit = { _, _ -> },
-    onWeightFocus: (ActiveWeightField?) -> Unit,
     onWeightChange: (String, Int, String) -> Unit,
     onRepsChange: (String, Int, String) -> Unit,
     onToggleDone: (String, Int, Int) -> Unit,
@@ -220,7 +230,6 @@ fun WorkoutScreen(
                             onCopyPrevious = { onCopyPrevious(model.exercise) },
                             onFillDown = { onFillDown(model.exercise) },
                             onApplySuggestion = { wt -> onApplySuggestion(model.exercise, wt) },
-                            onWeightFocus = onWeightFocus,
                             onWeightChange = { s, v -> onWeightChange(model.exercise.name, s, v) },
                             onRepsChange = { s, v -> onRepsChange(model.exercise.name, s, v) },
                             onToggleDone = { s -> onToggleDone(model.exercise.name, s, model.exercise.rest) },
@@ -537,7 +546,6 @@ private fun ExerciseCard(
     onCopyPrevious: () -> Unit,
     onFillDown: () -> Unit,
     onApplySuggestion: (String) -> Unit,
-    onWeightFocus: (ActiveWeightField?) -> Unit,
     onWeightChange: (Int, String) -> Unit,
     onRepsChange: (Int, String) -> Unit,
     onToggleDone: (Int) -> Unit,
@@ -545,6 +553,10 @@ private fun ExerciseCard(
 ) {
     val tokens = AppTheme.tokens
     val exercise = model.exercise
+    val isTimed = remember(exercise.reps, exercise.note) { ProgressionEngine.isTimedHold(exercise) }
+    val targetRepsLabel = remember(exercise.reps, isTimed) {
+        if (isTimed) ProgressionEngine.formatTimedTarget(exercise.reps) else exercise.reps
+    }
     val muscle = remember(exercise.name) { TrainingProgramData.muscleCues[exercise.name] }
     val muscleLabel = remember(muscle) {
         muscle?.muscle
@@ -606,7 +618,7 @@ private fun ExerciseCard(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "${exercise.sets} × ${exercise.reps}",
+                        text = "${exercise.sets} × $targetRepsLabel",
                         fontFamily = IbmPlexMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
@@ -671,7 +683,8 @@ private fun ExerciseCard(
                                 onClick = onOpenForm,
                                 modifier = Modifier.widthIn(max = chipMaxWidth)
                             )
-                            if (model.prevWeek != null && !model.prevBestKg.isNullOrBlank()) {
+                            val prevKgNum = TrainingProgramData.parseNum(model.prevBestKg) ?: 0.0
+                            if (model.prevWeek != null && !model.prevBestKg.isNullOrBlank() && prevKgNum > 0.0) {
                                 ActionPill(
                                     label = "Wk ${model.prevWeek}: ${model.prevBestKg}kg",
                                     bg = tokens.restSoft,
@@ -798,11 +811,6 @@ private fun ExerciseCard(
                             WarmupSetRow(
                                 warmupNumber = wIdx + 1,
                                 model = wModel,
-                                onWeightFocusChanged = { focused ->
-                                    if (focused) {
-                                        onWeightFocus(ActiveWeightField(exercise.name, wModel.setIndex))
-                                    }
-                                },
                                 onWeightChange = { onWeightChange(wModel.setIndex, it) },
                                 onRepsChange = { onRepsChange(wModel.setIndex, it) },
                                 onToggleDone = { onToggleDone(wModel.setIndex) }
@@ -854,7 +862,7 @@ private fun ExerciseCard(
                         modifier = Modifier.weight(0.85f)
                     )
                     Text(
-                        text = "REPS",
+                        text = if (isTimed) "SEC" else "REPS",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.4.sp,
@@ -892,11 +900,6 @@ private fun ExerciseCard(
                             row = row,
                             isNext = model.nextSetIndex == sIdx,
                             showRirRow = row.done && model.expandedRirSetIndex == sIdx,
-                            onWeightFocusChanged = { focused ->
-                                if (focused) {
-                                    onWeightFocus(ActiveWeightField(exercise.name, sIdx))
-                                }
-                            },
                             onWeightChange = { onWeightChange(sIdx, it) },
                             onRepsChange = { onRepsChange(sIdx, it) },
                             onToggleDone = { onToggleDone(sIdx) },
@@ -955,11 +958,51 @@ private fun stepRepsValue(current: String, repsHint: String, delta: Int): String
 
 private val rirOptions = listOf("0" to "RIR 0", "1" to "1", "2" to "2", "3+" to "3+")
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BringRowIntoViewOnFocusEffect(
+    isFocused: Boolean,
+    requester: BringIntoViewRequester,
+    rowSize: IntSize
+) {
+    val density = LocalDensity.current
+    val view = LocalView.current
+    LaunchedEffect(isFocused) {
+        if (!isFocused) return@LaunchedEffect
+        val padPx = with(density) { 24.dp.toPx() }
+        fun targetRect(): Rect? {
+            if (rowSize.width <= 0 || rowSize.height <= 0) return null
+            return Rect(0f, 0f, rowSize.width.toFloat(), rowSize.height.toFloat() + padPx)
+        }
+        targetRect()?.let { requester.bringIntoView(it) }
+        var lastImeHeight = ViewCompat.getRootWindowInsets(view)
+            ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        var stableTicks = 0
+        repeat(24) {
+            delay(32L)
+            val currentImeHeight = ViewCompat.getRootWindowInsets(view)
+                ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            if (currentImeHeight != lastImeHeight) {
+                lastImeHeight = currentImeHeight
+                stableTicks = 0
+                targetRect()?.let { requester.bringIntoView(it) }
+            } else {
+                stableTicks++
+                if (stableTicks >= 4 && currentImeHeight > 0) {
+                    targetRect()?.let { requester.bringIntoView(it) }
+                    return@LaunchedEffect
+                }
+            }
+        }
+        targetRect()?.let { requester.bringIntoView(it) }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WarmupSetRow(
     warmupNumber: Int,
     model: WarmupRowModel,
-    onWeightFocusChanged: (Boolean) -> Unit,
     onWeightChange: (String) -> Unit,
     onRepsChange: (String) -> Unit,
     onToggleDone: () -> Unit
@@ -968,11 +1011,22 @@ private fun WarmupSetRow(
     val row = model.row
     val rowBg = if (row.done) tokens.accent.copy(alpha = 0.04f) else tokens.accent.copy(alpha = 0.08f)
     val badgeBg = if (row.done) tokens.accent.copy(alpha = 0.09f) else tokens.accent.copy(alpha = 0.14f)
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    var rowSize by remember { mutableStateOf(IntSize.Zero) }
+    var isWeightFocused by remember { mutableStateOf(false) }
+    var isRepsFocused by remember { mutableStateOf(false) }
+    BringRowIntoViewOnFocusEffect(
+        isFocused = isWeightFocused || isRepsFocused,
+        requester = bringIntoViewRequester,
+        rowSize = rowSize
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .onSizeChanged { rowSize = it }
+            .bringIntoViewRequester(bringIntoViewRequester)
             .padding(top = 6.dp)
             .clip(shape12)
             .background(rowBg)
@@ -1005,7 +1059,7 @@ private fun WarmupSetRow(
             onValueChange = onWeightChange,
             modifier = Modifier
                 .weight(0.85f)
-                .onFocusChanged { onWeightFocusChanged(it.isFocused) }
+                .onFocusChanged { isWeightFocused = it.isFocused }
         )
         SetNumberField(
             value = row.reps,
@@ -1013,7 +1067,9 @@ private fun WarmupSetRow(
             dimmed = row.done,
             keyboardType = KeyboardType.Number,
             onValueChange = onRepsChange,
-            modifier = Modifier.weight(1.15f)
+            modifier = Modifier
+                .weight(1.15f)
+                .onFocusChanged { isRepsFocused = it.isFocused }
         )
         Box(
             contentAlignment = Alignment.Center,
@@ -1049,7 +1105,7 @@ private fun WarmupSetRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun SetInputRow(
     setNumber: Int,
@@ -1057,13 +1113,21 @@ private fun SetInputRow(
     row: SetRowState,
     isNext: Boolean,
     showRirRow: Boolean,
-    onWeightFocusChanged: (Boolean) -> Unit,
     onWeightChange: (String) -> Unit,
     onRepsChange: (String) -> Unit,
     onToggleDone: () -> Unit,
     onRirSelect: (String) -> Unit
 ) {
     val tokens = AppTheme.tokens
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    var rowSize by remember { mutableStateOf(IntSize.Zero) }
+    var isWeightFocused by remember { mutableStateOf(false) }
+    var isRepsFocused by remember { mutableStateOf(false) }
+    BringRowIntoViewOnFocusEffect(
+        isFocused = isWeightFocused || isRepsFocused,
+        requester = bringIntoViewRequester,
+        rowSize = rowSize
+    )
     val rowBg = when {
         isNext -> tokens.accent.copy(alpha = 0.12f)
         row.done -> tokens.chipBg.copy(alpha = tokens.chipBg.alpha * 0.5f)
@@ -1071,6 +1135,8 @@ private fun SetInputRow(
     }
     val rowModifier = Modifier
         .fillMaxWidth()
+        .onSizeChanged { rowSize = it }
+        .bringIntoViewRequester(bringIntoViewRequester)
         .padding(top = 6.dp)
         .clip(shape12)
         .background(rowBg)
@@ -1132,7 +1198,7 @@ private fun SetInputRow(
                 onValueChange = onWeightChange,
                 modifier = Modifier
                     .weight(0.85f)
-                    .onFocusChanged { onWeightFocusChanged(it.isFocused) }
+                    .onFocusChanged { isWeightFocused = it.isFocused }
             )
 
             // Reps input (with -/+ stepper on the NEXT row)
@@ -1165,7 +1231,9 @@ private fun SetInputRow(
                         dimmed = false,
                         keyboardType = KeyboardType.Number,
                         onValueChange = onRepsChange,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { isRepsFocused = it.isFocused }
                     )
                     Box(
                         contentAlignment = Alignment.Center,
@@ -1192,7 +1260,9 @@ private fun SetInputRow(
                     dimmed = row.done,
                     keyboardType = KeyboardType.Number,
                     onValueChange = onRepsChange,
-                    modifier = Modifier.weight(1.15f)
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .onFocusChanged { isRepsFocused = it.isFocused }
                 )
             }
 

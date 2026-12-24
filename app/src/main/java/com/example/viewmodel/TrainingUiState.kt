@@ -31,12 +31,6 @@ data class WarmupRowModel(
 )
 
 @Immutable
-data class ActiveWeightField(
-    val exerciseName: String,
-    val setIndex: Int
-)
-
-@Immutable
 data class TimerState(
     val endMillis: Long,
     val totalSeconds: Int,
@@ -283,7 +277,10 @@ data class TrainingUiState(
                 val exDoneCount = rows.count { it.done }
                 val allDone = ex.sets > 0 && exDoneCount == ex.sets
                 val prev = previousData(ex.name)
-                val firstW = rows.firstOrNull()?.weight?.takeIf { it.isNotBlank() && ex.sets > 1 }
+                val firstWNum = TrainingProgramData.parseNum(rows.firstOrNull()?.weight)
+                val firstW = rows.firstOrNull()?.weight?.takeIf {
+                    it.isNotBlank() && ex.sets > 1 && firstWNum != null && firstWNum > 0.0
+                }
                 val warmupRows = if (warmupsEnabled && thisLiftOrdinal < 2) {
                     val w1 = TrainingProgramData.parseNum(rows.firstOrNull()?.weight)
                     val w50 = if (w1 != null && w1 > 0.0) {

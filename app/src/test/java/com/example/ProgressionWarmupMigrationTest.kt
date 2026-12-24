@@ -137,7 +137,7 @@ class ProgressionWarmupMigrationTest {
         assertTrue(sBelow!!.isHold)
         assertEquals("60", sBelow.weightText)
 
-        // Bodyweight / weight 0: reps-only (+1 rep, never kg)
+        // Bodyweight / weight 0: reps-only (best + 1 rep, never kg)
         val bwEx = lift("Hanging Leg Raise", sets = 3, reps = "10-15")
         val bwPrev = listOf(
             setLog(5, name = "Hanging Leg Raise", setIndex = 0, weight = "0", reps = "12"),
@@ -148,7 +148,49 @@ class ProgressionWarmupMigrationTest {
         assertNull(sBw!!.weightKg)
         assertNull(sBw.weightText)
         assertFalse(sBw.text.contains("kg"))
-        assertTrue(sBw.text.contains("12"))
+        assertEquals("Suggested: 13 reps", sBw.text)
+
+        // Timed hold: detects "sec"/"hold"/"time", suggests best + 5 s
+        val hangEx = ExerciseDef(
+            type = ExerciseType.LIFT,
+            name = "Dead Hang",
+            sets = 2,
+            reps = "20-40 sec",
+            rest = 60,
+            note = "Hang from the bar and hold for time"
+        )
+        assertTrue(ProgressionEngine.isTimedHold(hangEx))
+        assertEquals("20-40s", ProgressionEngine.formatTimedTarget(hangEx.reps))
+        assertFalse(ProgressionEngine.isTimedHold(bwEx))
+        val hangPrev = listOf(
+            setLog(5, name = "Dead Hang", setIndex = 0, weight = "0", reps = "60"),
+            setLog(5, name = "Dead Hang", setIndex = 1, weight = "", reps = "45")
+        )
+        val sHang = ProgressionEngine.suggest(hangEx, week = 6, previousSets = hangPrev)
+        assertNotNull(sHang)
+        assertEquals("Suggested: 65 s", sHang!!.text)
+        assertNull(sHang.weightKg)
+
+        // Weight 0 with no logged reps/seconds -> hide suggestion (never "Suggested: 1 reps")
+        val zeroRepsPrev = listOf(
+            setLog(5, name = "Dead Hang", setIndex = 0, weight = "0", reps = "")
+        )
+        assertNull(ProgressionEngine.suggest(hangEx, week = 6, previousSets = zeroRepsPrev))
+
+        // Fill down hidden when first set weight is 0
+        val zeroWeightState = TrainingUiState(
+            week = 5,
+            day = 5,
+            logs = mapOf(
+                5 to mapOf(
+                    5 to mapOf(
+                        "Dead Hang" to mapOf(0 to SetRowState(weight = "0", reps = "30", done = false))
+                    )
+                )
+            )
+        )
+        val (_, day5Cards) = zeroWeightState.buildWorkoutModels()
+        assertNull(day5Cards.first { it.exercise.name == "Dead Hang" }.firstSetWeight)
     }
 
     @Test

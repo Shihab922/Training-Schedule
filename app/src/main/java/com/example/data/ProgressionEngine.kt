@@ -30,8 +30,28 @@ object ProgressionEngine {
     )
 
     private val intRegex = Regex("\\d+")
+    private val timedRepsKeywordRegex = Regex("(?i)\\b(hold|time|sec|seconds?|s)\\b")
+    private val timedNoteKeywordRegex = Regex("(?i)\\b(hold|time|sec|seconds?)\\b")
+    private val timedNumberSuffixRegex = Regex("(?i)\\d+\\s*s\\b")
+    private val timedTrailingUnitRegex = Regex("(?i)\\s*(seconds?|sec|s)\\s*$")
 
     fun isWarmupSet(setIndex: Int): Boolean = setIndex >= WARMUP_SET_INDEX_BASE
+
+    fun isTimedHold(exercise: ExerciseDef): Boolean {
+        val reps = exercise.reps
+        val note = exercise.note
+        return timedRepsKeywordRegex.containsMatchIn(reps) ||
+            timedNumberSuffixRegex.containsMatchIn(reps) ||
+            timedNoteKeywordRegex.containsMatchIn(note) ||
+            timedNumberSuffixRegex.containsMatchIn(note)
+    }
+
+    fun formatTimedTarget(repsSpec: String): String {
+        val trimmed = repsSpec.trim()
+        if (trimmed.isEmpty()) return trimmed
+        val stripped = trimmed.replace(timedTrailingUnitRegex, "").trim()
+        return if (stripped.isNotEmpty()) "${stripped}s" else trimmed
+    }
 
     fun stepSizeKg(exerciseName: String): Double {
         val lower = exerciseName.lowercase()
@@ -92,20 +112,28 @@ object ProgressionEngine {
         val allDone = lastSessionSets.all { it.done }
         val parsedReps = doneSets.map { TrainingProgramData.parseNum(it.reps)?.toInt() ?: 0 }
 
-        // Bodyweight / reps-only exercise
+        // Bodyweight / reps-only / timed-hold exercise
         if (maxWeight <= 0.0) {
+            val timed = isTimedHold(exercise)
+            val bestPrev = parsedReps.maxOrNull() ?: 0
+            if (bestPrev <= 0) return null
             return if (blockIncrease) {
                 Suggestion(
-                    text = "Hold: match last time",
+                    text = if (timed) "Hold: $bestPrev s" else "Hold: match last time",
                     weightKg = null,
                     weightText = null,
                     isHold = true
                 )
-            } else {
-                val minReps = parsedReps.minOrNull() ?: low
-                val targetReps = if (minReps > 0) minReps + 1 else 1
+            } else if (timed) {
                 Suggestion(
-                    text = "Suggested: $targetReps reps",
+                    text = "Suggested: ${bestPrev + 5} s",
+                    weightKg = null,
+                    weightText = null,
+                    isHold = false
+                )
+            } else {
+                Suggestion(
+                    text = "Suggested: ${bestPrev + 1} reps",
                     weightKg = null,
                     weightText = null,
                     isHold = false
